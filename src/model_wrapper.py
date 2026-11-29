@@ -67,6 +67,15 @@ def _trajectory_has_undershoot(
 _enhanced_model_wrapper_instance = None
 
 
+def _current_indoor_from(features, default=None):
+    """Present room temperature; older callers only provide the lag value."""
+    for key in ("indoor_temp_current", "indoor_temp_lag_30m", "current_indoor"):
+        value = features.get(key)
+        if value is not None:
+            return value
+    return default
+
+
 class EnhancedModelWrapper:
     """
     Simplified model wrapper using ThermalEquilibriumModel for persistent
@@ -443,7 +452,9 @@ class EnhancedModelWrapper:
             if current_indoor == 0.0:
                 current_indoor = outdoor_temp + 15.0
 
-            # Use thermal model to predict temperature at the end of the cycle
+            # Use thermal model to predict temperature at the end of the cycle,
+            # or after ``horizon_hours`` with the slab model of the optimizer.
+            horizon_hours = kwargs.get("horizon_hours")
             cycle_hours = config.CYCLE_INTERVAL_MINUTES / 60.0
 
             features_local = getattr(self, "_current_features", {}) or {}
@@ -454,13 +465,26 @@ class EnhancedModelWrapper:
                 features_local=features_local,
             )
 
+            slab_kwargs: Dict[str, Any] = {}
+            if horizon_hours:
+                slab_kwargs = {
+                    "inlet_temp": features_local.get("inlet_temp"),
+                    "delta_t_floor": getattr(
+                        self,
+                        "_search_delta_t_floor",
+                        features_local.get("delta_t", 0.0),
+                    ),
+                    **self._hp_start_window_kwargs(float(outlet_temp)),
+                }
+
             trajectory_result = (
                 self.thermal_model.predict_thermal_trajectory(
+                    **slab_kwargs,
                     current_indoor=current_indoor,
                     target_indoor=current_indoor,
                     outlet_temp=outlet_temp,
                     outdoor_temp=outdoor_temp,
-                    time_horizon_hours=cycle_hours,
+                    time_horizon_hours=horizon_hours or cycle_hours,
                     time_step_minutes=config.CYCLE_INTERVAL_MINUTES,
                     pv_power=pv_power,
                     fireplace_on=fireplace_on,
@@ -484,7 +508,9 @@ class EnhancedModelWrapper:
                 )
                 return outdoor_temp + 10.0  # Safe fallback
 
-            predicted_temp = trajectory_result["trajectory"][0]
+            predicted_temp = trajectory_result["trajectory"][
+                -1 if horizon_hours else 0
+            ]
 
             return float(predicted_temp)  # Ensure we return a float
 
@@ -561,7 +587,7 @@ class EnhancedModelWrapper:
             self._current_features = features
 
             # Extract core thermal parameters
-            current_indoor = features.get("indoor_temp_lag_30m", 21.0)
+            current_indoor = _current_indoor_from(features, 21.0)
             target_indoor = features.get("target_temp", 21.0)
             outdoor_temp = features.get("outdoor_temp", 10.0)
 
@@ -1108,8 +1134,7 @@ class EnhancedModelWrapper:
         # Positive → slab warmer than room (passive heating available).
         # Negative → slab cooler than room (absorbing heat from room).
         _inlet_t = features.get("inlet_temp")
-        _indoor_t = features.get("indoor_temp_lag_30m",
-                                 features.get("current_indoor"))
+        _indoor_t = _current_indoor_from(features)
         if _inlet_t is not None and _indoor_t is not None:
             thermal_features["slab_passive_delta"] = (
                 float(_inlet_t) - float(_indoor_t)
@@ -4086,8 +4111,7 @@ class EnhancedModelWrapper:
             # Slab passive delta: inlet_temp − indoor → passive heating signal
             _feats = getattr(self, "_current_features", {}) or {}
             _s_inlet = _feats.get("inlet_temp")
-            _s_indoor = _feats.get("indoor_temp_lag_30m",
-                                   _feats.get("current_indoor"))
+            _s_indoor = _current_indoor_from(_feats)
             if _s_inlet is not None and _s_indoor is not None:
                 ha_metrics["slab_passive_delta"] = round(
                     float(_s_inlet) - float(_s_indoor), 2
@@ -4328,6 +4352,10 @@ def simplified_outlet_prediction(
         # build_physics_features.
         # The lag feature should come from history, not be forced to current.
         # features_dict["indoor_temp_lag_30m"] = current_temp
+        # Planning starts from the present room temperature (fireplace-aware
+        # and drop-filtered by the caller), passed under its own key.
+        if current_temp is not None:
+            features_dict["indoor_temp_current"] = float(current_temp)
         features_dict["target_temp"] = target_temp
 
         # Inject electricity price data for PriceOptimizer

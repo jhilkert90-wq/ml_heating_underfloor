@@ -683,6 +683,7 @@ class SolarChannel(HeatSourceChannel):
 
     def __init__(self):
         super().__init__("pv")
+        self._daytime_update_cooldown = 0
         self.pv_heat_weight = _get_parameter_default("pv_heat_weight", 0.002)
         self.solar_lag_minutes = _get_parameter_default(
             "solar_lag_minutes", 45.0
@@ -910,6 +911,14 @@ class SolarChannel(HeatSourceChannel):
             bool(decay_records)
             and abs(decay_raw_error) >= _get_learning_dead_zone()
         )
+
+        # The window slides by one record per cycle. Learn from daytime data
+        # only once per window, so that one residual is not applied many times.
+        if self._daytime_update_cooldown > 0:
+            self._daytime_update_cooldown -= 1
+            daytime = False
+        elif daytime:
+            self._daytime_update_cooldown = min_records - 1
 
         gradients: Dict[str, float] = {}
         if daytime:
