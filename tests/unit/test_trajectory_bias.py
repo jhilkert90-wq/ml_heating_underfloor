@@ -113,7 +113,7 @@ def test_lead_values_interpolates_and_is_horizon_independent():
 def test_interpolate_obs_rejects_gaps():
     obs = [[0.0, 22.0, 1, 0], [600.0, 22.2, 1, 0], [4000.0, 23.0, 1, 0]]
     assert tb.interpolate_obs(obs, 300.0) == pytest.approx(22.1)
-    assert tb.interpolate_obs(obs, 2000.0) is None  # gap > 25 min
+    assert tb.interpolate_obs(obs, 2000.0) is None  # gap > 45 min
     assert tb.interpolate_obs(obs, 9000.0) is None  # outside
 
 
@@ -471,7 +471,7 @@ def test_window_with_observation_gap_is_not_used_for_fitting(tmp_path):
     # blocking (e.g. defrost): no cycles / observations for 40 minutes
     for _ in range(4):
         room.advance(28.0)
-    _run(tracker, room, cycles=8, start=now + 2400.0)
+    _run(tracker, room, cycles=8, start=now + 3000.0)
     rows = [r for r in _rows(tracker.log_path) if r["type"] == "resolved"]
     gapped = [r for r in rows if r["skip_reason"] == "obs_gap"]
     assert gapped
@@ -492,3 +492,19 @@ def test_regime_features_are_logged(tmp_path):
     assert cyc[-1]["d_outlet_60"] == 0.0
     res = [r for r in rows if r["type"] == "resolved" and r.get("regime")]
     assert res and "d_outlet_60" in res[-1]["regime"]
+
+
+def test_regular_defrost_gap_is_still_learned(tmp_path):
+    """Defrost every ~84 min leaves ~40 min without cycles: that is normal."""
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / "x.jsonl"))
+    room = SyntheticRoom()
+    now = 1_000_000.0
+    for _ in range(6):
+        now = _run(tracker, room, cycles=4, start=now)
+        now += 1800.0  # 40 min between two cycles
+        for _ in range(3):
+            room.advance(28.0)
+    rows = [r for r in _rows(tracker.log_path) if r["type"] == "resolved"]
+    assert not any(r["skip_reason"] == "obs_gap" for r in rows)
+    assert tracker.n_fit > 0

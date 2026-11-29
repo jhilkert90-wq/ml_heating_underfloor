@@ -59,12 +59,12 @@ PROBE_K = -0.5
 # Pending predictions / observations older than this are dropped.
 MAX_AGE_S = 4.5 * 3600.0
 # Largest gap between two observations that may still be interpolated.
-MAX_OBS_GAP_S = 25 * 60.0
+MAX_OBS_GAP_S = 45 * 60.0
 # A resolved window is only used for fitting if the HP ran this share of it ...
 MIN_HP_FRACTION = 0.6
 # ... the window has no observation hole longer than this (blocking / defrost
 # cycles record no observations, so such windows are not representative) ...
-MAX_WINDOW_GAP_S = 20 * 60.0
+MAX_WINDOW_GAP_S = 45 * 60.0
 # ... and the published setpoints stayed this close to the one assumed.
 MAX_SETPOINT_DEV_K = 0.8
 # Outlet step (K) between consecutive cycles that counts as a setpoint shift.
