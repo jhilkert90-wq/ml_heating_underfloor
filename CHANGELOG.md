@@ -7,28 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed (code review 2026-11-29)
-- HA history: values could land under the wrong sensor when one entity had no history.
-- ML correction calibrations count steps per control cycle; the 5-minute training data is now resampled to that grid. PV history in the physics calibration likewise. **Recalibrate the ML correction models.**
-- `indoor_temp_gradient` was about 17 times too large.
-- Minutes since defrost were overstated after a restart.
-- A measured 21.0 °C is no longer treated as missing history.
-- A failed weather request no longer produces a 0 °C forecast.
-- A flat price day is no longer classified as cheap.
-- Planning starts from the current room temperature instead of the value of about 25 minutes ago.
-- PV forecast "h" is now the value expected h hours from now.
-- Smart rounding compares both outlet values over the planning horizon including the slab.
-- PV channel: daytime residuals are learned once per learning window instead of every cycle.
-- Trajectory bias: windows need the heat pump running in 80 % of the cycles; windows with less are learned only if the room cools unnoticed (below target, colder than at the start and than predicted), exclude DHW/disinfection/boost interruptions and large setpoint jumps, only non-overlapping windows are fitted with sensitivity weighting, the offset is reset on recalibration, no longer affects learning calls in `apply` mode, what-if bounds match the search, and the replay script is causal. **Discard older shadow logs.**
-
-### Added
-- InfluxDB 1.x support (InfluxQL, user/password) for reading and writing, selectable with `influx_version: v1|v2` (default `v2`). For v1, bucket options name `database` or `database/retention_policy`; the features database must already exist.
-- Sensor mapping for differently named InfluxDB history: per input sensor any number of entries (entity_id, measurement, field, tags, valid from/until, scale, offset) are chained with the current name. Edited on the new dashboard page "InfluxDB Mapping" (name search, preview, save); stored in `influx_sensor_mapping.json` next to the thermal state file and applied without restart.
-- Live status on the dashboard: below every entity field on the Settings page the current Home Assistant value (refreshed every 30 s); on the "InfluxDB Mapping" page the latest InfluxDB value per sensor and, for every mapping row, whether it finds data (days, date range, last value). The Settings page therefore no longer uses a form.
-
-### Fixed
-- Dashboard Settings page crashed (`ValueError: ... is not in list`) when a numeric drop-down option such as `trajectory_search_early_steps` had a number as value or default.
-
 ## [0.2.0] - 2026-02-10
 
 ### Added
