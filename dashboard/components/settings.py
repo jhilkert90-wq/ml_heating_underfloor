@@ -8,6 +8,7 @@ from typing import Any
 
 import streamlit as st
 
+from components.live_status import is_entity_key, render_ha_status
 from config_schema import FieldMetadata, load_settings_metadata
 from settings_service import (
     SettingsServiceError,
@@ -70,15 +71,25 @@ def _render_field(field: FieldMetadata, value: Any) -> Any:
             st.caption(field.description)
         return result
     if field.widget_type == "select":
-        options = list(field.options)
-        selected = value if value in options else field.default
-        return st.selectbox(
+        options = [str(option) for option in field.options]
+        # The stored value or the default may be a number, e.g. 4 vs "4".
+        current = next(
+            (
+                str(candidate)
+                for candidate in (value, field.default)
+                if str(candidate) in options
+            ),
+            options[0],
+        )
+        selected = st.selectbox(
             field.label,
             options,
-            index=options.index(selected),
+            index=options.index(current),
             help=field.description,
             key=widget_key,
         )
+        # Keep the stored type, so that an untouched field is no "change".
+        return value if str(value) == selected else selected
     if field.widget_type == "int":
         raw_value = value if value is not None else field.default
         try:
@@ -151,23 +162,27 @@ def render_settings() -> None:
     with col2:
         st.info(f"Source: {st.session_state['settings_source']}")
 
-    with st.form("dashboard_settings_form"):
-        candidate_options: dict[str, Any] = {}
-        for group in metadata.groups.values():
-            group_fields = [
-                metadata.fields[key]
-                for key in metadata.field_order
-                if metadata.fields[key].group.slug == group.slug
-            ]
-            if not group_fields:
-                continue
-            with st.expander(group.title, expanded=group.expanded):
-                for field in group_fields:
-                    candidate_options[field.key] = _render_field(
-                        field,
-                        current_options.get(field.key, field.default),
-                    )
-        review_changes = st.form_submit_button("Review changes", type="primary")
+    # No st.form: every entry reruns the page, so that the status line below
+    # an entity field shows at once whether the entry works.
+    candidate_options: dict[str, Any] = {}
+    for group in metadata.groups.values():
+        group_fields = [
+            metadata.fields[key]
+            for key in metadata.field_order
+            if metadata.fields[key].group.slug == group.slug
+        ]
+        if not group_fields:
+            continue
+        with st.expander(group.title, expanded=group.expanded):
+            for field in group_fields:
+                value = _render_field(
+                    field,
+                    current_options.get(field.key, field.default),
+                )
+                candidate_options[field.key] = value
+                if is_entity_key(field.key):
+                    render_ha_status(str(value or ""))
+    review_changes = st.button("Review changes", type="primary")
 
     if review_changes:
         changes = _build_diff(current_options, candidate_options)
@@ -183,6 +198,14 @@ def render_settings() -> None:
 
     pending_options = st.session_state.get("settings_pending_options")
     pending_changes = st.session_state.get("settings_pending_changes")
+    if pending_changes and any(
+        candidate_options.get(key) != value
+        for key, value in pending_changes.items()
+    ):
+        # A field was edited after the review: ask for a new review.
+        st.session_state.pop("settings_pending_options", None)
+        st.session_state.pop("settings_pending_changes", None)
+        pending_options = pending_changes = None
     if pending_options and pending_changes:
         st.warning("Please review and confirm the changes before saving.")
         for key, new_value in pending_changes.items():

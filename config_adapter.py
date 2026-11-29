@@ -204,6 +204,9 @@ def convert_addon_to_env(config):
         # config.py expects INFLUX_URL (full URL), INFLUX_TOKEN, INFLUX_ORG,
         # INFLUX_BUCKET.  The underfloor config uses these directly.
         # Legacy ml_heating configs use influxdb_host/port; we build the URL.
+        'INFLUX_VERSION': config.get('influx_version', 'v2'),
+        'INFLUX_USERNAME': config.get('influx_username', ''),
+        'INFLUX_PASSWORD': config.get('influx_password', ''),
         'INFLUX_URL': config.get(
             'influx_url',
             'http://{}:{}'.format(

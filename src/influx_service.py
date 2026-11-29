@@ -1,11 +1,13 @@
 """
 This module provides an interface for interacting with InfluxDB.
 
-It abstracts the complexities of writing Flux queries and handling the
-InfluxDB client, offering methods to fetch historical data, PV forecasts,
-and training data sets.
+It abstracts the complexities of querying InfluxDB 2.x (Flux) or 1.x
+(InfluxQL), offering methods to fetch historical data, PV forecasts, and
+training data sets.  Sensors with differently named InfluxDB history are
+resolved through :mod:`influx_mapping`.
 """
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, List, Tuple
 import pandas as pd
 import numpy as np
@@ -20,28 +22,93 @@ from influxdb_client.client.write_api import SYNCHRONOUS
 # Support both package-relative and direct import for notebooks
 try:
     from . import config  # Package-relative import
+    from . import influx_mapping, influx_v1
     from .shadow_mode import get_effective_influx_features_bucket
 except ImportError:
     import config  # type: ignore # Direct import fallback for notebooks
+    import influx_mapping  # type: ignore
+    import influx_v1  # type: ignore
     from shadow_mode import get_effective_influx_features_bucket  # type: ignore
 
 
 INLET_HISTORY_FALLBACK_DEFAULT = 30.0
 
+_DURATION_SECONDS = {"s": 1, "m": 60, "min": 60, "h": 3600, "d": 86400}
+
+
+def _duration_seconds(text: str) -> int:
+    match = re.fullmatch(r"(\d+)\s*(s|min|m|h|d)", str(text).strip())
+    if not match:
+        raise ValueError(f"Unsupported frequency: {text}")
+    return int(match.group(1)) * _DURATION_SECONDS[match.group(2)]
+
+
+def _as_utc(moment: datetime) -> datetime:
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
+def _flux_string(value: str) -> str:
+    escaped = (
+        value.replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${")
+    )
+    return f'"{escaped}"'
+
+
+def _setting(name: str) -> str:
+    value = getattr(config, name, "")
+    return value if isinstance(value, str) else ""
+
+
+def _combine(values: List[float], agg_fn: str) -> float:
+    """Merge the aggregates which several series have for the same window."""
+    if agg_fn == "max":
+        return max(values)
+    if agg_fn == "min":
+        return min(values)
+    if agg_fn == "sum":
+        return sum(values)
+    if agg_fn == "first":
+        return values[0]
+    if agg_fn == "last":
+        return values[-1]
+    return sum(values) / len(values)
+
 
 class InfluxService:
     """A service for interacting with InfluxDB."""
 
-    def __init__(self, url, token, org):
-        """Initializes the InfluxDB client."""
+    def __init__(
+        self, url, token, org, version=None, username=None, password=None
+    ):
+        """
+        Initializes the InfluxDB client.
+
+        ``version`` ("v1" or "v2"), ``username`` and ``password`` default to
+        the configuration.  Version 1 ignores ``token`` and ``org``.
+        """
         self._url = url
         self._token = token
         self._org = org
         self._forecast_clients: Dict[int, InfluxDBClient] = {}
         self._forecast_client_lock = threading.Lock()
-        self.client = InfluxDBClient(url=url, token=token, org=org)
-        self.query_api: QueryApi = self.client.query_api()
-        self.write_api = self.client.write_api(write_options=SYNCHRONOUS)
+        requested = str(version or _setting("INFLUX_VERSION") or "v2").lower()
+        self.version = "v1" if requested == "v1" else "v2"
+        self.client: Optional[InfluxDBClient] = None
+        self.query_api: Optional[QueryApi] = None
+        self.v1: Optional[influx_v1.InfluxV1Client] = None
+        if self.version == "v1":
+            self.v1 = influx_v1.InfluxV1Client(
+                url,
+                _setting("INFLUX_USERNAME") if username is None else username,
+                _setting("INFLUX_PASSWORD") if password is None else password,
+            )
+            self.write_api = influx_v1.InfluxV1WriteApi(self.v1)
+        else:
+            self.client = InfluxDBClient(url=url, token=token, org=org)
+            self.query_api = self.client.query_api()
+            self.write_api = self.client.write_api(write_options=SYNCHRONOUS)
         self._history_sample_counts: Dict[str, int] = {}
 
     def _get_generated_metrics_bucket(self, bucket: Optional[str] = None) -> str:
@@ -51,16 +118,25 @@ class InfluxService:
             or getattr(config, "INFLUX_FEATURES_BUCKET", None)
             or "ml_heating_features"
         )
-        return get_effective_influx_features_bucket(
+        policy = None
+        if getattr(self, "version", "v2") == "v1":
+            # The suffix belongs to the database, not the retention policy.
+            requested_bucket, policy = influx_v1.split_database(
+                requested_bucket
+            )
+        effective = get_effective_influx_features_bucket(
             requested_bucket,
             shadow_deployment=getattr(config, "SHADOW_MODE", False),
         )
+        return f"{effective}/{policy}" if policy else effective
 
     def close(self):
         """Closes the InfluxDB client connection."""
         for client in self._forecast_clients.values():
             client.close()
         self._forecast_clients.clear()
+        if getattr(self, "v1", None):
+            self.v1.close()
         if hasattr(self, 'client') and self.client:
             try:
                 self.client.close()
@@ -88,6 +164,319 @@ class InfluxService:
                 category=MissingPivotFunction,
             )
             return client.query_api().query_data_frame(query)
+
+    # ------------------------------------------------------------------
+    # Generic series access (InfluxDB 1.x and mapped sensors)
+    # ------------------------------------------------------------------
+
+    def _use_series(self, entity_id: str) -> bool:
+        """Whether the Flux queries by entity name cannot be used."""
+        return self.version == "v1" or bool(
+            influx_mapping.segments_for(entity_id)
+        )
+
+    def query_series(
+        self,
+        selector: "influx_mapping.Selector",
+        start: datetime,
+        stop: datetime,
+        every_seconds: Optional[int] = None,
+        agg_fn: str = "mean",
+        timeout_seconds: Optional[int] = None,
+    ) -> List[Tuple[datetime, float]]:
+        """
+        Read one InfluxDB series, sorted by time.
+
+        With ``every_seconds`` the values are aggregated and stamped with the
+        end of their window (like Flux ``aggregateWindow``).
+        """
+        if start >= stop:
+            return []
+        if agg_fn not in influx_v1.AGGREGATIONS:
+            agg_fn = "mean"
+        if self.version == "v1":
+            return self._query_series_v1(
+                selector, start, stop, every_seconds, agg_fn, timeout_seconds
+            )
+        return self._query_series_v2(
+            selector, start, stop, every_seconds, agg_fn, timeout_seconds
+        )
+
+    def _query_series_v1(
+        self, selector, start, stop, every_seconds, agg_fn, timeout_seconds
+    ) -> List[Tuple[datetime, float]]:
+        database, policy = influx_v1.split_database(config.INFLUX_BUCKET)
+        if selector.measurement:
+            measurements = [selector.measurement]
+        else:
+            # A query across all measurements silently omits those whose
+            # field type differs (e.g. booleans): ask each one by name.
+            measurements = [
+                row[0]
+                for series in self.v1.query(
+                    influx_v1.build_measurements_query(selector),
+                    database,
+                    timeout_seconds,
+                )
+                for row in series.get("values", [])
+            ]
+
+        windows: Dict[datetime, List[float]] = {}
+        samples: List[Tuple[datetime, float]] = []
+        errors = []
+        for measurement in measurements:
+            try:
+                rows = self._query_measurement_v1(
+                    replace(selector, measurement=measurement),
+                    database, policy, start, stop,
+                    every_seconds, agg_fn, timeout_seconds,
+                )
+            except influx_v1.InfluxV1Error as exc:
+                errors.append(exc)
+                continue
+            for moment, value in rows:
+                if every_seconds:
+                    windows.setdefault(moment, []).append(value)
+                else:
+                    samples.append((moment, value))
+        if errors and len(errors) == len(measurements):
+            raise errors[0]
+        if every_seconds:
+            return [
+                (moment, _combine(values, agg_fn))
+                for moment, values in sorted(windows.items())
+            ]
+        return sorted(samples, key=lambda item: item[0])
+
+    def _query_measurement_v1(
+        self, selector, database, policy, start, stop,
+        every_seconds, agg_fn, timeout_seconds,
+    ) -> List[Tuple[datetime, float]]:
+        """Samples of one measurement (several tag series are merged)."""
+
+        def read(every: Optional[int]) -> List[Tuple[datetime, float]]:
+            statement = influx_v1.build_series_query(
+                selector, policy, start, stop, every, agg_fn
+            )
+            rows = []
+            for series in self.v1.query(statement, database, timeout_seconds):
+                columns = series.get("columns", [])
+                time_index = columns.index("time")
+                value_index = columns.index("value")
+                for row in series.get("values", []):
+                    value = influx_v1.to_float(row[value_index])
+                    if value is None:
+                        continue
+                    moment = datetime.fromtimestamp(
+                        row[time_index] / 1000.0, tz=timezone.utc
+                    )
+                    rows.append((moment, value))
+            return rows
+
+        try:
+            rows = read(every_seconds)
+        except influx_v1.InfluxV1Error as exc:
+            if not every_seconds or "boolean" not in str(exc).lower():
+                raise
+            # InfluxQL cannot average booleans: aggregate them here.
+            windows: Dict[datetime, List[float]] = {}
+            for moment, value in sorted(read(None), key=lambda item: item[0]):
+                epoch = moment.timestamp()
+                end = datetime.fromtimestamp(
+                    epoch - epoch % every_seconds + every_seconds,
+                    tz=timezone.utc,
+                )
+                windows.setdefault(min(end, stop), []).append(value)
+            return [
+                (moment, _combine(values, agg_fn))
+                for moment, values in windows.items()
+            ]
+        if not every_seconds:
+            return rows
+        # InfluxQL stamps the start of a window; use its end.
+        step = timedelta(seconds=every_seconds)
+        return [(min(moment + step, stop), value) for moment, value in rows]
+
+    def _query_series_v2(
+        self, selector, start, stop, every_seconds, agg_fn, timeout_seconds
+    ) -> List[Tuple[datetime, float]]:
+        filters = [f'r["_field"] == {_flux_string(selector.field)}']
+        if selector.measurement:
+            filters.append(
+                f'r["_measurement"] == {_flux_string(selector.measurement)}'
+            )
+        filters.extend(
+            f"r[{_flux_string(key)}] == {_flux_string(value)}"
+            for key, value in selector.tag_filters()
+        )
+        lines = [
+            f'from(bucket: {_flux_string(config.INFLUX_BUCKET)})',
+            f'  |> range(start: time(v: "{start.isoformat()}"), '
+            f'stop: time(v: "{stop.isoformat()}"))',
+        ]
+        lines.extend(f"  |> filter(fn: (r) => {item})" for item in filters)
+        # Series of different types (float, int, bool) cannot be grouped.
+        lines.append("  |> toFloat()")
+        lines.append('  |> group(columns: ["_field"])')
+        lines.append('  |> sort(columns: ["_time"])')
+        if every_seconds:
+            lines.append(
+                f"  |> aggregateWindow(every: {int(every_seconds)}s, "
+                f"fn: {agg_fn}, createEmpty: false)"
+            )
+        lines.append('  |> keep(columns: ["_time", "_value"])')
+        query = "\n".join(lines)
+        if timeout_seconds:
+            raw = self._forecast_query_data_frame(query, timeout_seconds)
+        else:
+            raw = self.query_api.query_data_frame(query)
+        frame = pd.concat(raw, ignore_index=True) if isinstance(raw, list) else raw
+        if frame.empty or not {"_time", "_value"}.issubset(frame):
+            return []
+        samples = []
+        for stamp, raw_value in frame[["_time", "_value"]].itertuples(
+            index=False, name=None
+        ):
+            value = influx_v1.to_float(raw_value)
+            if value is None:
+                continue
+            moment = pd.Timestamp(stamp).to_pydatetime()
+            samples.append((_as_utc(moment), value))
+        return sorted(samples, key=lambda item: item[0])
+
+    def fetch_series(
+        self,
+        entity_id: str,
+        start: datetime,
+        stop: datetime,
+        every_seconds: Optional[int] = None,
+        agg_fn: str = "mean",
+        default_measurement: Optional[str] = None,
+        timeout_seconds: Optional[int] = None,
+        segments: Optional[list] = None,
+    ) -> List[Tuple[datetime, float]]:
+        """
+        History of a configured sensor, chained across all its mapped names.
+
+        Raises the query error if no period could be read at all.
+        """
+        if segments is None:
+            segments = influx_mapping.segments_for(entity_id)
+        pieces = influx_mapping.resolve_pieces(
+            entity_id,
+            segments,
+            _as_utc(start),
+            _as_utc(stop),
+            default_measurement=default_measurement,
+            grid_seconds=every_seconds,
+        )
+        samples: List[Tuple[datetime, float]] = []
+        errors = []
+        for piece in pieces:
+            try:
+                rows = self.query_series(
+                    piece.selector, piece.start, piece.stop,
+                    every_seconds, agg_fn, timeout_seconds,
+                )
+            except Exception as exc:
+                errors.append(exc)
+                logging.warning(
+                    "InfluxDB query for %s (%s - %s) failed: %s",
+                    entity_id, piece.start, piece.stop, exc,
+                )
+                continue
+            samples.extend(
+                (moment, value * piece.scale + piece.offset)
+                for moment, value in rows
+            )
+        if errors and len(errors) == len(pieces):
+            raise errors[0]
+        return samples
+
+    def _series_frame(
+        self,
+        entity_id: str,
+        column: str,
+        start: datetime,
+        stop: datetime,
+        every_seconds: Optional[int],
+    ) -> pd.DataFrame:
+        samples = self.fetch_series(entity_id, start, stop, every_seconds)
+        if not samples:
+            return pd.DataFrame()
+        frame = pd.DataFrame(samples, columns=["_time", column])
+        frame["_time"] = pd.to_datetime(frame["_time"], utc=True)
+        return frame
+
+    def search_series(
+        self, term: str = "", days: int = 730, limit: int = 500
+    ) -> List[Dict[str, str]]:
+        """
+        List measurement / entity_id / field combinations in the history bucket.
+
+        ``term`` filters (case-insensitive) on entity_id or measurement.
+        InfluxDB 1.x searches the whole database, 2.x the last ``days`` days.
+        """
+        term = term.strip().lower()
+        found = set()
+        if self.version == "v1":
+            database, _ = influx_v1.split_database(config.INFLUX_BUCKET)
+            fields: Dict[str, List[str]] = {}
+            for series in self.v1.query("SHOW FIELD KEYS", database):
+                fields[series.get("name", "")] = [
+                    row[0] for row in series.get("values", [])
+                ]
+            entities: Dict[str, List[str]] = {}
+            for series in self.v1.query(
+                'SHOW TAG VALUES WITH KEY = "entity_id"', database
+            ):
+                entities[series.get("name", "")] = [
+                    row[1] for row in series.get("values", [])
+                ]
+            for measurement, field_names in fields.items():
+                for entity in entities.get(measurement) or [""]:
+                    if term and not (
+                        term in entity.lower() or term in measurement.lower()
+                    ):
+                        continue
+                    found.update(
+                        (measurement, entity, field) for field in field_names
+                    )
+        else:
+            lines = [
+                f'from(bucket: {_flux_string(config.INFLUX_BUCKET)})',
+                f"  |> range(start: -{max(1, int(days))}d)",
+            ]
+            if term:
+                pattern = re.escape(term).replace("/", "\\/")
+                lines.append(
+                    "  |> filter(fn: (r) => r._measurement =~ "
+                    f"/(?i){pattern}/ or (exists r.entity_id and "
+                    f"r.entity_id =~ /(?i){pattern}/))"
+                )
+            lines.append("  |> first()")
+            lines.append(
+                '  |> keep(columns: ["_measurement", "entity_id", "_field"])'
+            )
+            raw = self._forecast_query_data_frame("\n".join(lines), 120)
+            for frame in raw if isinstance(raw, list) else [raw]:
+                for row in frame.to_dict("records"):
+                    entity = row.get("entity_id")
+                    found.add(
+                        (
+                            str(row.get("_measurement", "")),
+                            entity if isinstance(entity, str) else "",
+                            str(row.get("_field", "")),
+                        )
+                    )
+        # "value" is the field Home Assistant stores the state in.
+        ordered = sorted(
+            found, key=lambda item: (item[1], item[0], item[2] != "value", item[2])
+        )
+        return [
+            {"measurement": m, "entity_id": e, "field": f}
+            for m, e, f in ordered[:limit]
+        ]
 
     @staticmethod
     def _forecast_measurement(entity_id: str) -> str:
@@ -130,7 +519,15 @@ class InfluxService:
             return True
         except Exception as e:
             error_msg = str(e)
-            if "unauthorized" in error_msg.lower() or "401" in error_msg:
+            if self.version == "v1":
+                logging.warning(
+                    "⚠️ InfluxDB 1.x write check failed for database '%s': %s. "
+                    "The database must exist (CREATE DATABASE) and the user "
+                    "needs WRITE permission.",
+                    write_bucket,
+                    e,
+                )
+            elif "unauthorized" in error_msg.lower() or "401" in error_msg:
                 logging.warning(
                     "⚠️ InfluxDB WRITE PERMISSION DENIED for bucket '%s'. "
                     "The INFLUX_TOKEN does not have write access. "
@@ -160,6 +557,9 @@ class InfluxService:
         It queries InfluxDB for two separate PV forecast entities, sums them,
         and then aligns the data to hourly intervals.
         """
+        if self.version == "v1":
+            return self._get_pv_forecast_v1()
+
         flux_query = """
             import "experimental"
 
@@ -209,7 +609,30 @@ class InfluxService:
 
         df["_time"] = pd.to_datetime(df["_time"], utc=True)
         df.sort_values("_time", inplace=True)
+        return self._align_pv_forecast(df.set_index("_time")["total"])
 
+    def _get_pv_forecast_v1(self) -> list[float]:
+        now = datetime.now(timezone.utc)
+        totals: Dict[datetime, float] = {}
+        try:
+            for name in ("pvForecastWattsPV1", "pvForecastWattsPV2"):
+                for moment, value in self.fetch_series(
+                    name,
+                    now - timedelta(hours=1),
+                    now + timedelta(hours=4),
+                    default_measurement="W",
+                ):
+                    totals[moment] = totals.get(moment, 0.0) + value
+        except Exception:
+            return [0.0, 0.0, 0.0, 0.0]
+        if not totals:
+            return [0.0, 0.0, 0.0, 0.0]
+        series = pd.Series(totals)
+        series.index = pd.to_datetime(series.index, utc=True)
+        return self._align_pv_forecast(series)
+
+    @staticmethod
+    def _align_pv_forecast(series: pd.Series) -> list[float]:
         # Align forecast to the next 4 full hours.
         now_utc = pd.Timestamp(datetime.now(timezone.utc))
         first_anchor = now_utc.ceil("h")
@@ -217,7 +640,7 @@ class InfluxService:
             start=first_anchor, periods=4, freq="h", tz="UTC"
         )
 
-        series = df.set_index("_time")["total"].sort_index()
+        series = series.sort_index()
         # Find the nearest forecast value for each hourly anchor.
         matched = series.reindex(
             anchors, method="nearest", tolerance=pd.Timedelta("30min")
@@ -250,6 +673,28 @@ class InfluxService:
         valid_aggs = ("mean", "max", "min", "last", "first", "sum")
         agg_fn = agg_fn if agg_fn in valid_aggs else "mean"
 
+        if self._use_series(entity_id):
+            try:
+                now = datetime.now(timezone.utc)
+                samples = self.fetch_series(
+                    entity_id,
+                    now - timedelta(minutes=minutes),
+                    now,
+                    config.HISTORY_STEP_MINUTES * 60,
+                    agg_fn,
+                )
+                df = pd.DataFrame(
+                    {"value": [value for _, value in samples[-steps:]]},
+                    dtype=float,
+                )
+                return self._shape_history(entity_id, df, steps, default_value)
+            except Exception as exc:
+                logging.warning(
+                    "Could not fetch InfluxDB history for %s: %s",
+                    entity_id, exc,
+                )
+                return [default_value] * steps
+
         flux_query = f"""
         from(bucket: "{config.INFLUX_BUCKET}")
           |> range(start: -{minutes}m)
@@ -274,32 +719,42 @@ class InfluxService:
                 if isinstance(df, list)
                 else df
             )
-            sample_count = int(df["value"].count())
-            # Forward-fill and back-fill to handle any missing data points.
-            df["value"] = df["value"].ffill().bfill()
-            values = df["value"].tolist()
-            self._history_sample_counts[entity_id] = sample_count
-
-            # Ensure the result has the desired number of steps.
-            if len(values) < steps:
-                padding = [
-                    values[-1] if values else default_value
-                ] * (steps - len(values))
-                values.extend(padding)
-
-            # Resample the data to the exact number of steps required.
-            if len(values) != steps:
-                # Create an array of original indices
-                original_indices = np.linspace(0, 1, len(values))
-                # Create an array of new indices
-                new_indices = np.linspace(0, 1, steps)
-                # Interpolate the values at the new indices
-                values = np.interp(new_indices, original_indices, values)
-
-            return [float(v) for v in values]
+            return self._shape_history(entity_id, df, steps, default_value)
         except Exception:
             # Return a default list if the query fails.
             return [default_value] * steps
+
+    def _shape_history(
+        self,
+        entity_id: str,
+        df: pd.DataFrame,
+        steps: int,
+        default_value: float,
+    ) -> list[float]:
+        """Fill, pad and resample a ``value`` column to ``steps`` entries."""
+        sample_count = int(df["value"].count())
+        # Forward-fill and back-fill to handle any missing data points.
+        df["value"] = df["value"].ffill().bfill()
+        values = df["value"].tolist()
+        self._history_sample_counts[entity_id] = sample_count
+
+        # Ensure the result has the desired number of steps.
+        if len(values) < steps:
+            padding = [
+                values[-1] if values else default_value
+            ] * (steps - len(values))
+            values.extend(padding)
+
+        # Resample the data to the exact number of steps required.
+        if len(values) != steps:
+            # Create an array of original indices
+            original_indices = np.linspace(0, 1, len(values))
+            # Create an array of new indices
+            new_indices = np.linspace(0, 1, steps)
+            # Interpolate the values at the new indices
+            values = np.interp(new_indices, original_indices, values)
+
+        return [float(v) for v in values]
 
     def fetch_counter_history(
         self,
@@ -321,6 +776,19 @@ class InfluxService:
         for entity_id, short_id in zip(entity_ids, short_ids):
             entity_result: List[Tuple[datetime, float]] = []
             measurement = self._forecast_measurement(entity_id)
+            if self._use_series(entity_id):
+                try:
+                    result[entity_id] = self.fetch_series(
+                        entity_id, start, stop, 3600, "last",
+                        default_measurement=measurement,
+                        timeout_seconds=timeout_seconds,
+                    )
+                except Exception as exc:
+                    logging.warning(
+                        "Could not fetch hourly heat-forecast history for "
+                        "%s: %s", entity_id, exc,
+                    )
+                continue
             flux_query = f"""
         from(bucket: "{config.INFLUX_BUCKET}")
           |> range(start: time(v: "{start_utc}"), stop: time(v: "{stop_utc}"))
@@ -386,6 +854,19 @@ class InfluxService:
             if not re.fullmatch(r"[A-Za-z0-9_]+", short_id):
                 continue
             measurement = self._forecast_measurement(entity_id)
+            if self._use_series(entity_id):
+                try:
+                    result[entity_id] = self.fetch_series(
+                        entity_id, start, stop, 60, agg_fn,
+                        default_measurement=measurement,
+                        timeout_seconds=timeout_seconds,
+                    )
+                except Exception as exc:
+                    logging.warning(
+                        "Could not fetch minute heat-forecast history for "
+                        "%s: %s", entity_id, exc,
+                    )
+                continue
             flux_query = f"""
         from(bucket: "{config.INFLUX_BUCKET}")
           |> range(start: time(v: "{start_utc}"), stop: time(v: "{stop_utc}"))
@@ -491,6 +972,17 @@ class InfluxService:
         for i, entity_short in enumerate(entity_ids_short):
             original_entity = entities[i]
             try:
+                if self._use_series(original_entity):
+                    now = datetime.now(timezone.utc)
+                    readings = self.fetch_series(
+                        original_entity,
+                        now - timedelta(minutes=lookback_minutes),
+                        now,
+                    )
+                    if readings:
+                        results[original_entity] = readings
+                    continue
+
                 # Query raw values (no aggregation)
                 flux_query = f"""
                 from(bucket: "{config.INFLUX_BUCKET}")
@@ -597,43 +1089,54 @@ class InfluxService:
         for i, entity_short in enumerate(entity_ids_short):
             original_entity = entities[i]
 
+            flux_query = ""
             try:
                 # Use single entity query (we know this works)
-                # Ensure timestamps are ISO formatted for Flux
-                start_str = start_time.isoformat()
-                if not start_str.endswith("Z") and "+00:00" in start_str:
-                    start_str = start_str.replace("+00:00", "Z")
+                real_entity = real_entities[i]
+                if self._use_series(real_entity):
+                    df_single = self._series_frame(
+                        real_entity,
+                        entity_short,
+                        start_time,
+                        end_time,
+                        _duration_seconds(freq),
+                    )
+                else:
+                    # Ensure timestamps are ISO formatted for Flux
+                    start_str = start_time.isoformat()
+                    if not start_str.endswith("Z") and "+00:00" in start_str:
+                        start_str = start_str.replace("+00:00", "Z")
 
-                end_str = end_time.isoformat()
-                if not end_str.endswith("Z") and "+00:00" in end_str:
-                    end_str = end_str.replace("+00:00", "Z")
+                    end_str = end_time.isoformat()
+                    if not end_str.endswith("Z") and "+00:00" in end_str:
+                        end_str = end_str.replace("+00:00", "Z")
 
-                # Ensure freq is Flux-compatible (e.g. 30min -> 30m)
-                flux_freq = freq.replace("min", "m")
+                    # Ensure freq is Flux-compatible (e.g. 30min -> 30m)
+                    flux_freq = freq.replace("min", "m")
 
-                # Use time() function to ensure strings are parsed as timestamps
-                flux_query = f"""
-                from(bucket: "{config.INFLUX_BUCKET}")
-                |> range(start: time(v: "{start_str}"), stop: time(v: "{end_str}"))
-                |> filter(fn: (r) => r["_field"] == "value")
-                |> filter(fn: (r) => r["entity_id"] == "{entity_short}")
-                |> group(columns: ["entity_id"])
-                |> aggregateWindow(every: {flux_freq}, fn: mean, createEmpty: false)
-                |> pivot(
-                    rowKey: ["_time"],
-                    columnKey: ["entity_id"],
-                    valueColumn: "_value"
-                )
-                |> sort(columns: ["_time"])
-                """
+                    # Use time() function to ensure strings are parsed as timestamps
+                    flux_query = f"""
+                    from(bucket: "{config.INFLUX_BUCKET}")
+                    |> range(start: time(v: "{start_str}"), stop: time(v: "{end_str}"))
+                    |> filter(fn: (r) => r["_field"] == "value")
+                    |> filter(fn: (r) => r["entity_id"] == "{entity_short}")
+                    |> group(columns: ["entity_id"])
+                    |> aggregateWindow(every: {flux_freq}, fn: mean, createEmpty: false)
+                    |> pivot(
+                        rowKey: ["_time"],
+                        columnKey: ["entity_id"],
+                        valueColumn: "_value"
+                    )
+                    |> sort(columns: ["_time"])
+                    """
 
-                logging.debug(f"Querying entity: {entity_short}")
-                raw = self.query_api.query_data_frame(flux_query)
-                df_single = (
-                    pd.concat(raw, ignore_index=True)
-                    if isinstance(raw, list)
-                    else raw
-                )
+                    logging.debug(f"Querying entity: {entity_short}")
+                    raw = self.query_api.query_data_frame(flux_query)
+                    df_single = (
+                        pd.concat(raw, ignore_index=True)
+                        if isinstance(raw, list)
+                        else raw
+                    )
 
                 if not df_single.empty:
                     df_single["_time"] = pd.to_datetime(
@@ -675,7 +1178,8 @@ class InfluxService:
 
             except Exception as e:
                 logging.warning(f"Failed to query entity {entity_short}: {e}")
-                logging.error(f"Flux Query: {flux_query}")
+                if flux_query:
+                    logging.error(f"Flux Query: {flux_query}")
                 continue
 
         # Combine all entity dataframes
@@ -729,35 +1233,94 @@ class InfluxService:
             calibration are queried.  Pass a reduced list for cooling-only
             calibration to cut InfluxDB payload.
         """
-        if entity_ids is not None:
-            short_ids = [eid.split(".", 1)[-1] for eid in entity_ids]
-        else:
-            short_ids = [
-                config.ACTUAL_OUTLET_TEMP_ENTITY_ID.split(".", 1)[-1],
-                config.ACTUAL_TARGET_OUTLET_TEMP_ENTITY_ID.split(".", 1)[-1],
-                config.INDOOR_TEMP_ENTITY_ID.split(".", 1)[-1],
-                config.TV_STATUS_ENTITY_ID.split(".", 1)[-1],
-                config.DHW_STATUS_ENTITY_ID.split(".", 1)[-1],
-                config.DEFROST_STATUS_ENTITY_ID.split(".", 1)[-1],
-                config.DISINFECTION_STATUS_ENTITY_ID.split(".", 1)[-1],
-                config.DHW_BOOST_HEATER_STATUS_ENTITY_ID.split(".", 1)[-1],
-                config.OUTDOOR_TEMP_ENTITY_ID.split(".", 1)[-1],
-                config.PV_POWER_ENTITY_ID.split(".", 1)[-1],
-                config.INLET_TEMP_ENTITY_ID.split(".", 1)[-1],
-                config.FLOW_RATE_ENTITY_ID.split(".", 1)[-1],
-                config.POWER_CONSUMPTION_ENTITY_ID.split(".", 1)[-1],
-                config.FIREPLACE_STATUS_ENTITY_ID.split(".", 1)[-1],
-                config.LIVING_ROOM_TEMP_ENTITY_ID.split(".", 1)[-1],
-                config.WIND_SPEED_ENTITY_ID.split(".", 1)[-1],
+        if entity_ids is None:
+            entity_ids = [
+                config.ACTUAL_OUTLET_TEMP_ENTITY_ID,
+                config.ACTUAL_TARGET_OUTLET_TEMP_ENTITY_ID,
+                config.INDOOR_TEMP_ENTITY_ID,
+                config.TV_STATUS_ENTITY_ID,
+                config.DHW_STATUS_ENTITY_ID,
+                config.DEFROST_STATUS_ENTITY_ID,
+                config.DISINFECTION_STATUS_ENTITY_ID,
+                config.DHW_BOOST_HEATER_STATUS_ENTITY_ID,
+                config.OUTDOOR_TEMP_ENTITY_ID,
+                config.PV_POWER_ENTITY_ID,
+                config.INLET_TEMP_ENTITY_ID,
+                config.FLOW_RATE_ENTITY_ID,
+                config.POWER_CONSUMPTION_ENTITY_ID,
+                config.FIREPLACE_STATUS_ENTITY_ID,
+                config.LIVING_ROOM_TEMP_ENTITY_ID,
+                config.WIND_SPEED_ENTITY_ID,
             ]
 
+        series_ids = [eid for eid in entity_ids if self._use_series(eid)]
+        plain_ids = [
+            eid.split(".", 1)[-1]
+            for eid in entity_ids
+            if eid not in series_ids
+        ]
+        stop = datetime.now(timezone.utc)
+        start = stop - timedelta(hours=lookback_hours)
+        df = pd.DataFrame()
+        if plain_ids:
+            # With chained sensors both parts must end at the same instant,
+            # otherwise the newest window gets two different timestamps.
+            df = self._query_training_flux(
+                lookback_hours,
+                plain_ids,
+                (start, stop) if series_ids else None,
+            )
+        columns = set()
+        for entity_id in series_ids:
+            column = entity_id.split(".", 1)[-1]
+            if not column or column in columns or column in df.columns:
+                continue
+            columns.add(column)
+            try:
+                frame = self._series_frame(
+                    entity_id, column, start, stop, 300
+                )
+            except Exception as exc:
+                logging.warning(
+                    "Could not fetch training data for %s: %s", entity_id, exc
+                )
+                continue
+            if frame.empty:
+                continue
+            df = (
+                frame
+                if df.empty
+                else pd.merge(df, frame, on="_time", how="outer")
+            )
+
+        if series_ids and not df.empty:
+            df = df.sort_values("_time").reset_index(drop=True)
+        # Return raw pivoted data without gap-filling so that the
+        # caller (fetch_historical_data_for_calibration) can detect
+        # per-entity coverage gaps before deciding how to fill them.
+        return df
+
+    def _query_training_flux(
+        self,
+        lookback_hours: int,
+        short_ids: List[str],
+        window: Optional[Tuple[datetime, datetime]] = None,
+    ) -> pd.DataFrame:
+        """5-minute means of all entities stored under their own names."""
         entity_filter = " or\n                ".join(
             f'r["entity_id"] == "{sid}"' for sid in short_ids
         )
 
+        time_range = f"start: -{lookback_hours}h"
+        if window:
+            time_range = (
+                f'start: time(v: "{window[0].isoformat()}"), '
+                f'stop: time(v: "{window[1].isoformat()}")'
+            )
+
         flux_query = f"""
             from(bucket: "{config.INFLUX_BUCKET}")
-            |> range(start: -{lookback_hours}h)
+            |> range({time_range})
             |> filter(fn: (r) => r["_field"] == "value")
             |> filter(fn: (r) =>
                 {entity_filter}
@@ -780,11 +1343,9 @@ class InfluxService:
             df["_time"] = pd.to_datetime(df["_time"], utc=True)
             df.sort_values("_time", inplace=True)
 
-            # Return raw pivoted data without gap-filling so that the
-            # caller (fetch_historical_data_for_calibration) can detect
-            # per-entity coverage gaps before deciding how to fill them.
             return df
-        except Exception:
+        except Exception as exc:
+            logging.warning("Could not fetch training data: %s", exc)
             return pd.DataFrame()
 
     def write_feature_importances(

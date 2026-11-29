@@ -165,7 +165,7 @@ def _parse_schema(key: str, raw_schema: Any) -> dict[str, Any]:
         return {"widget_type": _WIDGET_TYPE_SKIP}
     if raw_schema == "bool":
         return {"widget_type": "bool"}
-    if raw_schema in {"str", "str?"}:
+    if raw_schema in {"str", "str?", "password", "password?"}:
         return {"widget_type": "text"}
     if raw_schema.startswith("list(") and raw_schema.endswith(")"):
         options = tuple(raw_schema[5:-1].split("|"))

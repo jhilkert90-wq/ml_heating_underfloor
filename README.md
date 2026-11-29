@@ -190,10 +190,13 @@ nano .env
 - `HASS_TOKEN`: Long-Lived Access Token from your HA profile
 
 **InfluxDB Connection:**
+- `INFLUX_VERSION`: `v2` (default) or `v1`
+- `INFLUX_USERNAME` / `INFLUX_PASSWORD`: v1 only
 - `INFLUX_URL`: Your InfluxDB URL with port
 - `INFLUX_TOKEN`: API token with read access to HA bucket
 - `INFLUX_ORG`: Your InfluxDB organization
-- `INFLUX_BUCKET`: Bucket with Home Assistant data
+- `INFLUX_BUCKET`: Bucket with Home Assistant data (v1: `database` or `database/retention_policy`)
+- `INFLUX_MAPPING_FILE`: Sensor name mapping (default: next to the thermal state file)
 
 **Core Entity IDs (MUST match your HA setup):**
 - `TARGET_INDOOR_TEMP_ENTITY_ID`: Desired indoor temperature

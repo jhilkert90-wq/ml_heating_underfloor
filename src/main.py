@@ -178,6 +178,7 @@ def main():
     shadow_comparison_count = 0
 
     influx_service = create_influx_service()
+    logging.info("InfluxDB API version: %s", config.INFLUX_VERSION)
 
     # --- HLC Calibration Flag Detection ---
     _hlc_flag = "/data/config/hlc_calibrate_flag"

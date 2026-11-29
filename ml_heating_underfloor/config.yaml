@@ -363,6 +363,8 @@ options:
   cooling_ml_correction_cv_n_splits: 3
 
   # === InfluxDB Configuration ===
+  # InfluxDB API version: "v2" (token/organization) or "v1" (user/password)
+  influx_version: "v2"
   # URL of your InfluxDB instance, including the protocol and port
   influx_url: "http://192.168.0.223:8089"
   # An InfluxDB API token with read access to the specified bucket
@@ -370,7 +372,11 @@ options:
   # The InfluxDB organization your Home Assistant data belongs to
   influx_org: "home"
   # The InfluxDB bucket where your Home Assistant data is stored
+  # (v1: "database" or "database/retention_policy")
   influx_bucket: "home_assistant"
+  # InfluxDB 1.x only: user and password
+  influx_username: ""
+  influx_password: ""
   # InfluxDB bucket for exporting generated ML metrics.
   # When shadow_mode=true, ML Heating writes to this bucket with _shadow appended.
   influx_features_bucket: "ml_heating_features"
@@ -1081,10 +1087,13 @@ schema:
   cooling_ml_correction_cv_enabled: "bool"
   cooling_ml_correction_cv_n_splits: "int(2,10)"
   # InfluxDB Configuration
+  influx_version: "list(v2|v1)"
   influx_url: "str"
   influx_token: "str"
   influx_org: "str"
   influx_bucket: "str"
+  influx_username: "str?"
+  influx_password: "password?"
   influx_features_bucket: "str"
   influx_metrics_export_interval_cycles: "int(1,100)"
   # Model Management
