@@ -945,6 +945,9 @@ def step_update_ha(ctx: CycleContext) -> None:
                         pv_power=thermal_params["pv_power"],
                         fireplace_on=thermal_params["fireplace_on"],
                         tv_on=thermal_params["tv_on"],
+                        # One cycle barely reacts to the outlet: compare the
+                        # candidates over the planning horizon.
+                        horizon_hours=config.TRAJECTORY_STEPS,
                     )
                     ceiling_predicted = wrapper.predict_indoor_temp(
                         outlet_temp=ceiling_temp,
@@ -953,6 +956,9 @@ def step_update_ha(ctx: CycleContext) -> None:
                         pv_power=thermal_params["pv_power"],
                         fireplace_on=thermal_params["fireplace_on"],
                         tv_on=thermal_params["tv_on"],
+                        # One cycle barely reacts to the outlet: compare the
+                        # candidates over the planning horizon.
+                        horizon_hours=config.TRAJECTORY_STEPS,
                     )
 
                     if floor_predicted is None or ceiling_predicted is None:

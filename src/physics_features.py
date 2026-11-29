@@ -78,6 +78,42 @@ def parse_hourly_pv_forecast(
     return hourly
 
 
+# Forecast points further apart than this are not connected.
+_MAX_FORECAST_GAP = timedelta(hours=3)
+
+
+def _interpolate_forecast(series: pd.Series, moment: datetime) -> float:
+    """
+    Linear interpolation of a time-indexed power forecast at ``moment``.
+
+    Returns 0 beyond the last point and inside long gaps.
+    """
+    points = [
+        (
+            stamp.tz_convert("UTC") if stamp.tz else stamp.tz_localize("UTC"),
+            float(value),
+        )
+        for stamp, value in series.items()
+    ]
+    target = pd.Timestamp(moment)
+    before = [p for p in points if p[0] <= target]
+    after = [p for p in points if p[0] >= target]
+    if not after:
+        return 0.0
+    right = min(after, key=lambda p: p[0])
+    if not before:
+        near = right[0] - target <= timedelta(hours=1)
+        return right[1] if near else 0.0
+    left = max(before, key=lambda p: p[0])
+    span = right[0] - left[0]
+    if span.total_seconds() <= 0:
+        return left[1]
+    if span > _MAX_FORECAST_GAP:
+        return 0.0
+    share = (target - left[0]) / span
+    return left[1] + (right[1] - left[1]) * share
+
+
 def calculate_thermodynamic_metrics(
     outlet_temp: float,
     inlet_temp: Optional[float],
@@ -456,26 +492,17 @@ def build_physics_features(
                         continue
                 if forecast_dict:
                     s = pd.Series(forecast_dict, dtype=float).sort_index()
-                    # Calculate hourly averages for next _n_fc_full hours
-                    hourly = []
-                    for hour in range(1, _n_fc_full + 1):
-                        hour_start = now + timedelta(hours=hour)
-                        hour_end = hour_start + timedelta(hours=1)
-                        hour_entries = []
-                        for ts, watts in s.items():
-                            ts_ts = pd.Timestamp(ts)  # type: ignore
-                            ts_utc = (
-                                ts_ts.tz_convert('UTC')
-                                if ts_ts.tz
-                                else ts_ts.tz_localize('UTC')
-                            )
-                            if hour_start <= ts_utc < hour_end:
-                                hour_entries.append(watts)
-                        if hour_entries:
-                            avg_watts = sum(hour_entries) / len(hour_entries)
-                            hourly.append(round(avg_watts, 1))
-                        else:
-                            hourly.append(0.0)
+                    # Value expected exactly h hours from now: the
+                    # trajectory uses entry h as the state at t = +h.
+                    hourly = [
+                        round(
+                            _interpolate_forecast(
+                                s, now + timedelta(hours=hour)
+                            ),
+                            1,
+                        )
+                        for hour in range(1, _n_fc_full + 1)
+                    ]
                     # Pad to _n_fc_full if less
                     while len(hourly) < _n_fc_full:
                         hourly.append(hourly[-1] if hourly else 0.0)
