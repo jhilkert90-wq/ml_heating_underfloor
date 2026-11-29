@@ -631,6 +631,43 @@ MAX_SETPOINT_HOLD_CYCLES: int = max(
 TREND_DECAY_TAU_HOURS: float = max(
     0.1, float(os.getenv("TREND_DECAY_TAU_HOURS", "1.5"))
 )
+# --- Trajectory level-bias correction (see src/trajectory_bias.py) ---------
+# off    : disabled
+# shadow : learn + log (JSONL next to the unified state file), control unchanged
+# apply  : add the learned equilibrium offset to every trajectory simulation
+TRAJECTORY_BIAS_MODE: str = os.getenv("TRAJECTORY_BIAS_MODE", "shadow").lower()
+if TRAJECTORY_BIAS_MODE not in ("off", "shadow", "apply"):
+    TRAJECTORY_BIAS_MODE = "shadow"
+# EMA weight of one resolved 1 h-ahead residual.
+TRAJECTORY_BIAS_ALPHA: float = min(
+    1.0, max(0.01, float(os.getenv("TRAJECTORY_BIAS_ALPHA", "0.3")))
+)
+# Hard limit of the learned equilibrium offset [K].
+TRAJECTORY_BIAS_CAP_K: float = max(
+    0.0, float(os.getenv("TRAJECTORY_BIAS_CAP_K", "1.5"))
+)
+# Resolved samples required before the offset is used (applied / evaluated).
+TRAJECTORY_BIAS_MIN_SAMPLES: int = max(
+    1, int(os.getenv("TRAJECTORY_BIAS_MIN_SAMPLES", "3"))
+)
+# Lead time [h] whose residual feeds the estimator (others are only logged).
+TRAJECTORY_BIAS_FIT_LEAD_H: float = float(
+    os.getenv("TRAJECTORY_BIAS_FIT_LEAD_H", "1.0")
+)
+# Without valid samples for STALE_H hours the offset decays with DECAY_TAU_H.
+TRAJECTORY_BIAS_STALE_H: float = float(os.getenv("TRAJECTORY_BIAS_STALE_H", "3"))
+TRAJECTORY_BIAS_DECAY_TAU_H: float = float(
+    os.getenv("TRAJECTORY_BIAS_DECAY_TAU_H", "12")
+)
+# Log what-if outlets (with / without bias) every cycle (costs ~40 simulations).
+TRAJECTORY_BIAS_WHATIF: bool = (
+    os.getenv("TRAJECTORY_BIAS_WHATIF", "true").lower() == "true"
+)
+# Empty = trajectory_bias_log.jsonl in the directory of the unified state file.
+TRAJECTORY_BIAS_LOG_FILE: str = os.getenv("TRAJECTORY_BIAS_LOG_FILE", "")
+TRAJECTORY_BIAS_LOG_MAX_MB: float = float(
+    os.getenv("TRAJECTORY_BIAS_LOG_MAX_MB", "20")
+)
 SMART_ROUNDING_ENABLED: bool = (
     os.getenv("SMART_ROUNDING_ENABLED", "true").lower() == "true"
 )

@@ -765,6 +765,18 @@ configuration:
     description: 'Exponential decay time constant (hours) for the indoor temperature
       momentum bias in trajectory predictions. Higher = longer trend persistence across
       prediction steps. Min 0.1 h. Default: 1.5 h.'
+  trajectory_bias_mode:
+    name: '[Trajectory] Level Bias Correction Mode'
+    description: 'off = disabled, shadow = learn the equilibrium offset from 1 h-ahead residuals and write trajectory_bias_log.jsonl next to the unified state file without changing control, apply = additionally use the offset in all trajectory simulations. Default: shadow.'
+  trajectory_bias_alpha:
+    name: '[Trajectory] Level Bias EMA Weight'
+    description: 'Weight of one resolved 1 h-ahead residual when updating the learned equilibrium offset (0.01-1.0). Default: 0.3.'
+  trajectory_bias_cap_k:
+    name: '[Trajectory] Level Bias Cap (K)'
+    description: 'Maximum absolute learned equilibrium offset in K. Default: 1.5.'
+  trajectory_bias_min_samples:
+    name: '[Trajectory] Level Bias Minimum Samples'
+    description: 'Resolved residuals required before the learned offset is used (applied or evaluated in the log). Default: 3.'
   shadow_mode:
     name: '[Advanced] Shadow Mode'
     description: When enabled, ML Heating calculates outlet temperatures and learns

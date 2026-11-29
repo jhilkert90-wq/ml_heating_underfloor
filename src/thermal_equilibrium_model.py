@@ -785,6 +785,9 @@ class ThermalEquilibriumModel:
             PhysicsConstants.DEFAULT_PREDICTION_HORIZON
         )
         self.momentum_decay_rate = PhysicsConstants.MOMENTUM_DECAY_RATE
+        # Learned equilibrium level offset [K] (src/trajectory_bias.py).
+        # Only non-zero in TRAJECTORY_BIAS_MODE=apply.
+        self.eq_bias_k = 0.0
 
         self.learning_rate = (
             thermal_params.get("adaptive_learning_rate")
@@ -2352,6 +2355,23 @@ class ThermalEquilibriumModel:
         solar_contribution_cap_kw = external_sources.get(
             "solar_contribution_cap_kw"
         )
+        # Equilibrium level offset [K] learned from past trajectory residuals
+        # (src/trajectory_bias.py).  An explicit ``eq_bias_k`` argument wins
+        # over the model attribute (0.0 = raw physics).  Heating only.
+        _eq_bias_arg = external_sources.get("eq_bias_k")
+        eq_bias_k = 0.0
+        if _traj_climate_mode != "cooling":
+            _eq_bias_raw = (
+                getattr(self, "eq_bias_k", None)
+                if _eq_bias_arg is None
+                else _eq_bias_arg
+            )
+            try:
+                eq_bias_k = float(_eq_bias_raw) if _eq_bias_raw is not None else 0.0
+            except (TypeError, ValueError):
+                eq_bias_k = 0.0
+            if not np.isfinite(eq_bias_k):
+                eq_bias_k = 0.0
         # Optional external start/runtime estimate: the HP contributes only
         # inside [delay, delay + runtime) hours; None keeps the ΔT heuristic.
         _hp_delay_h = external_sources.get("hp_start_delay_h")
@@ -2497,6 +2517,7 @@ class ThermalEquilibriumModel:
                 fireplace_decay_kw=fireplace_decay_kw,
                 solar_contribution_cap_kw=solar_contribution_cap_kw,
             )
+            equilibrium_temp = equilibrium_temp + eq_bias_k
 
             time_constant_hours = (
                 thermal_time_constant

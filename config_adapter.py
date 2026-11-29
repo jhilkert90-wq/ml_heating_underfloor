@@ -401,6 +401,18 @@ def convert_addon_to_env(config):
         'TREND_DECAY_TAU_HOURS': str(
             config.get('trend_decay_tau_hours', 1.5)
         ),
+        'TRAJECTORY_BIAS_MODE': str(
+            config.get('trajectory_bias_mode', 'shadow')
+        ),
+        'TRAJECTORY_BIAS_ALPHA': str(
+            config.get('trajectory_bias_alpha', 0.3)
+        ),
+        'TRAJECTORY_BIAS_CAP_K': str(
+            config.get('trajectory_bias_cap_k', 1.5)
+        ),
+        'TRAJECTORY_BIAS_MIN_SAMPLES': str(
+            config.get('trajectory_bias_min_samples', 3)
+        ),
 
         # --- Shadow Mode ---
         'SHADOW_MODE': str(config.get('shadow_mode', False)).lower(),

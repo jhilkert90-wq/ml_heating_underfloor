@@ -121,6 +121,7 @@ EXTRA_OPERATIONAL_KEYS = frozenset(
         "last_target_indoor_temp",
         "setpoint_hold_cycles_remaining",
         "last_computed_temp",
+        "trajectory_bias",
     }
 )
 
