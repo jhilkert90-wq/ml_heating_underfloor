@@ -259,3 +259,19 @@ def test_shadow_suffix_goes_to_the_database(
     monkeypatch.setattr(config, "SHADOW_MODE", True)
     service = _v1_service() if version == "v1" else _v2_service()
     assert service._get_generated_metrics_bucket(bucket) == expected
+
+
+def test_v1_search_lists_fields_of_the_configured_retention_policy(
+    monkeypatch,
+):
+    monkeypatch.setattr(config, "INFLUX_BUCKET", "ha/long term")
+    service = _v1_service()
+    queries = []
+
+    def query(statement, database, timeout=None):
+        queries.append((statement, database))
+        return []
+
+    monkeypatch.setattr(service.v1, "query", query)
+    service.search_series("rt")
+    assert queries[0] == ('SHOW FIELD KEYS FROM "long term"./.*/', "ha")

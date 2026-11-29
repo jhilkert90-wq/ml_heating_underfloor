@@ -233,6 +233,10 @@ class InfluxService:
                 )
             except influx_v1.InfluxV1Error as exc:
                 errors.append(exc)
+                logging.warning(
+                    "InfluxDB: query for %s in measurement %s failed: %s",
+                    selector.entity_id or selector.field, measurement, exc,
+                )
                 continue
             for moment, value in rows:
                 if every_seconds:
@@ -420,9 +424,13 @@ class InfluxService:
         term = term.strip().lower()
         found = set()
         if self.version == "v1":
-            database, _ = influx_v1.split_database(config.INFLUX_BUCKET)
+            database, policy = influx_v1.split_database(config.INFLUX_BUCKET)
             fields: Dict[str, List[str]] = {}
-            for series in self.v1.query("SHOW FIELD KEYS", database):
+            # Without FROM only the default retention policy is listed.
+            statement = "SHOW FIELD KEYS"
+            if policy:
+                statement += f" FROM {influx_v1.quote_identifier(policy)}./.*/"
+            for series in self.v1.query(statement, database):
                 fields[series.get("name", "")] = [
                     row[0] for row in series.get("values", [])
                 ]

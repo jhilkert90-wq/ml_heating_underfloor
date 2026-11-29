@@ -142,6 +142,13 @@ def _build_diff(current_options: dict[str, Any], candidate_options: dict[str, An
     }
 
 
+def _display_value(field: Any, value: Any) -> Any:
+    """Value as shown in the review list; secrets are masked."""
+    if value and field.is_secret:
+        return "••••••"
+    return value
+
+
 def render_settings() -> None:
     """Render grouped settings management page."""
     _ensure_current_options()
@@ -198,9 +205,8 @@ def render_settings() -> None:
 
     pending_options = st.session_state.get("settings_pending_options")
     pending_changes = st.session_state.get("settings_pending_changes")
-    if pending_changes and any(
-        candidate_options.get(key) != value
-        for key, value in pending_changes.items()
+    if pending_changes and (
+        _build_diff(current_options, candidate_options) != pending_changes
     ):
         # A field was edited after the review: ask for a new review.
         st.session_state.pop("settings_pending_options", None)
@@ -212,7 +218,8 @@ def render_settings() -> None:
             field = metadata.fields[key]
             st.write(
                 f"**{field.label}**  \n"
-                f"`{current_options.get(key)}` → `{new_value}`"
+                f"`{_display_value(field, current_options.get(key))}` → "
+                f"`{_display_value(field, new_value)}`"
             )
 
         confirm_col, cancel_col = st.columns(2)
