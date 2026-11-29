@@ -163,13 +163,16 @@ def replay_errors(fit_rows, alpha, cap, min_n):
                and by_resolution[learned]["ts"] <= row["made_ts"]):
             past = by_resolution[learned]
             learned += 1
-            if past["made_ts"] < last_end:
+            cooling = bool(past.get("hp_off_cooling"))
+            if not cooling and past["made_ts"] < last_end:
                 continue  # overlaps the last fitted window
             delta, _ = update_offset(
-                delta, n, past["e_raw"], past["sens"], alpha, cap
+                delta, n, past["e_raw"], past["sens"], alpha, cap,
+                weighted=not cooling,
             )
             n += 1
-            last_end = past["ts"]
+            if not cooling:
+                last_end = past["ts"]
         used = delta if n >= min_n else 0.0
         errs.append(row["e_raw"] - row["sens"] * used)
     return errs

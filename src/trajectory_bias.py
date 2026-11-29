@@ -61,8 +61,12 @@ MAX_AGE_S = 4.5 * 3600.0
 # Largest gap between two observations that may still be interpolated.
 MAX_OBS_GAP_S = 45 * 60.0
 # Minimum share of a window in which the HP ran.  The simulation assumes a
-# running HP; HP-off windows would be learned as a level error.
+# running HP, so HP-off windows are normally not a level error ...
 MIN_HP_FRACTION = 0.8
+# ... except when the room cools down unnoticed: it ends at least this far
+# below the target, colder than at the start and colder than predicted.  Such
+# windows are learned so that the outlet request rises and the HP starts again.
+HP_OFF_MIN_DEFICIT_K = 0.1
 # ... the window has no observation hole longer than this (blocking / defrost
 # cycles record no observations, so such windows are not representative) ...
 MAX_WINDOW_GAP_S = 45 * 60.0
@@ -203,6 +207,7 @@ def update_offset(
     sensitivity: float,
     alpha: float,
     cap: float,
+    weighted: bool = True,
 ) -> Tuple[float, float]:
     """
     One estimator step.  Returns ``(new_delta, measured_delta)``.
@@ -211,7 +216,8 @@ def update_offset(
     """
     measured = max(-2.0 * cap, min(2.0 * cap, residual_k / sensitivity))
     weight = max(alpha, 1.0 / (n_fit + 1))
-    weight *= min(1.0, abs(sensitivity) / SENSITIVITY_REF)
+    if weighted:
+        weight *= min(1.0, abs(sensitivity) / SENSITIVITY_REF)
     new_delta = delta + weight * (measured - delta)
     return max(-cap, min(cap, new_delta)), measured
 
@@ -439,6 +445,15 @@ class TrajectoryBiasTracker:
                 sens = _num((pend.get("sens") or {}).get(lead_key))
                 stats = self._window_stats(pend["ts"], due, pend["outlet"])
                 skip = None
+                hp_off = stats["hp_frac"] < MIN_HP_FRACTION
+                target = _num(pend.get("target"))
+                cooling = bool(
+                    hp_off
+                    and raw is not None
+                    and target is not None
+                    and actual <= target - HP_OFF_MIN_DEFICIT_K + 1e-9
+                    and actual < min(raw, _num(pend.get("T0")) or actual)
+                )
                 if not pend.get("valid", False):
                     skip = pend.get("why") or "invalid_at_creation"
                 elif raw is None:
@@ -449,7 +464,7 @@ class TrajectoryBiasTracker:
                     skip = "blocked"
                 elif stats["max_gap_s"] > MAX_WINDOW_GAP_S:
                     skip = "obs_gap"
-                elif stats["hp_frac"] < MIN_HP_FRACTION:
+                elif hp_off and not cooling:
                     skip = "hp_off"
                 elif (
                     stats["setpoint_dev"] > MAX_SETPOINT_DEV_K
@@ -464,18 +479,23 @@ class TrajectoryBiasTracker:
                         skip = "low_sensitivity"
                     # Overlapping windows share most of their data: only a
                     # window starting after the last fitted one is learned.
-                    elif pend["ts"] >= (self.state["last_fit_end"] or 0.0) - 1.0:
+                    # Unnoticed cooling must act quickly: every such window
+                    # counts with the full weight.
+                    elif cooling or pend["ts"] >= (
+                        self.state["last_fit_end"] or 0.0
+                    ) - 1.0:
                         self.state["delta_eq_k"], delta_meas = update_offset(
                             delta_before, self.n_fit, actual - raw, sens,
-                            alpha, cap,
+                            alpha, cap, weighted=not cooling,
                         )
                         self.state["n_fit"] = self.n_fit + 1
                         self.state["last_valid_ts"] = now
-                        self.state["last_fit_end"] = due
+                        if not cooling:
+                            self.state["last_fit_end"] = due
                         used_in_fit = True
                 self._log_resolved(
                     pend, lead_key, actual, skip, delta_meas, used_in_fit,
-                    stats=stats, delta_before=delta_before,
+                    stats=stats, delta_before=delta_before, cooling=cooling,
                 )
             if still_open and now - pend["ts"] <= MAX_AGE_S:
                 pend["open"] = still_open
@@ -493,6 +513,7 @@ class TrajectoryBiasTracker:
         used_in_fit: Optional[bool],
         stats: Optional[Dict[str, Any]] = None,
         delta_before: Optional[float] = None,
+        cooling: bool = False,
     ) -> None:
         raw = _num(pend["raw"].get(lead_key))
         corr = _num((pend.get("corr") or {}).get(lead_key))
@@ -518,6 +539,7 @@ class TrajectoryBiasTracker:
                 "eligible": skip is None,
                 "skip_reason": skip,
                 "used_in_fit": bool(used_in_fit),
+                "hp_off_cooling": cooling,
                 "regime": pend.get("feat"),
                 "hp_frac": _r((stats or {}).get("hp_frac"), 2),
                 "max_gap_min": _r(((stats or {}).get("max_gap_s") or 0.0) / 60.0, 1) if stats else None,
@@ -648,6 +670,7 @@ class TrajectoryBiasTracker:
                     "ts": float(now),
                     "cycle": info.get("cycle"),
                     "T0": t0,
+                    "target": _num(info.get("target")),
                     "outlet": float(outlet),
                     "raw": {k: _r(v, 4) for k, v in raw.items()},
                     "corr": {k: _r(v, 4) for k, v in corr.items()},

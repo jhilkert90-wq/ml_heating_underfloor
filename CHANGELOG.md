@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PV forecast "h" is now the value expected h hours from now.
 - Smart rounding compares both outlet values over the planning horizon including the slab.
 - PV channel: daytime residuals are learned once per learning window instead of every cycle.
-- Trajectory bias: windows need the heat pump running in 80 % of the cycles (reverts learning from HP-off windows), exclude DHW/disinfection/boost interruptions and large setpoint jumps, only non-overlapping windows are fitted with sensitivity weighting, the offset is reset on recalibration, no longer affects learning calls in `apply` mode, what-if bounds match the search, and the replay script is causal. **Discard older shadow logs.**
+- Trajectory bias: windows need the heat pump running in 80 % of the cycles; windows with less are learned only if the room cools unnoticed (below target, colder than at the start and than predicted), exclude DHW/disinfection/boost interruptions and large setpoint jumps, only non-overlapping windows are fitted with sensitivity weighting, the offset is reset on recalibration, no longer affects learning calls in `apply` mode, what-if bounds match the search, and the replay script is causal. **Discard older shadow logs.**
 
 ### Added
 - InfluxDB 1.x support (InfluxQL, user/password) for reading and writing, selectable with `influx_version: v1|v2` (default `v2`). For v1, bucket options name `database` or `database/retention_policy`; the features database must already exist.

@@ -164,10 +164,11 @@ def test_fireplace_windows_are_not_used_for_fitting(tmp_path):
     assert tracker.delta_est == 0.0
 
 
-def test_hp_off_windows_are_not_learned(tmp_path):
+def test_hp_off_windows_are_not_learned_without_unnoticed_cooling(tmp_path):
     manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
     tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / "x.jsonl"))
-    _run(tracker, SyntheticRoom(true_bias=-1.0), cycles=20, hp_on=False)
+    # HP off while the room stays above the target
+    _run(tracker, SyntheticRoom(true_bias=0.0, t0=23.4), cycles=20, hp_on=False)
     assert tracker.n_fit == 0
     rows = [r for r in _rows(tracker.log_path) if r["type"] == "resolved"]
     assert rows and {r["skip_reason"] for r in rows} == {"hp_off"}
@@ -587,3 +588,33 @@ def test_replay_does_not_look_ahead():
     ]
     # All were made before the first one resolved: no correction anywhere.
     assert script.replay_errors(rows, 0.3, 1.5, 1) == [-0.3] * 3
+
+
+@pytest.mark.parametrize("start, true_bias, learned", [
+    (22.2, -2.5, True),   # cooling below target: the HP has to start again
+    (23.4, -1.0, False),  # cooling, but still warm enough (e.g. after PV)
+])
+def test_hp_off_cooling_is_learned_only_below_target(
+    tmp_path, start, true_bias, learned
+):
+    target = 22.3
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager)
+    room = SyntheticRoom(true_bias=true_bias, t0=start)
+    now = 1_000_000.0
+    for n in range(14):
+        tracker.begin_cycle(now, room.temp, False, False, cycle=n)
+        sim = {"simulate": room.simulate_fn(), "target": target,
+               "step_min": 10, "bounds": (24.0, 35.0)}
+        tracker.record_cycle(now, sim, {
+            "cycle": n, "indoor": room.temp, "target": target,
+            "outlet_published": 28.0, "hp_on": False, "fireplace_on": False,
+        })
+        room.advance(28.0)
+        now += 600.0
+    assert room.temp < start
+    if learned:
+        # every window after the first hour counts, with full weight
+        assert tracker.n_fit >= 5 and tracker.delta_used() < -0.5
+    else:
+        assert tracker.n_fit == 0 and tracker.delta_used() == 0.0
