@@ -7,12 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Trajectory bias log: regime features (`d_outlet_60`, `sp_age_min`; resolved rows carry `regime` with trend60/pv_now) and `analyze_trajectory_bias.py` section 5 (prediction error by slope / setpoint shift / PV).
-
-### Fixed
-- Trajectory bias: resolved windows containing an observation gap > 20 min (blocking/defrost cycles) are skipped (`obs_gap`) instead of being used for fitting; log rows now carry `max_gap_min`.
-
 ## [0.2.0] - 2026-02-10
 
 ### Added

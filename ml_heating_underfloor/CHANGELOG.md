@@ -1,5 +1,13 @@
 # Changelog - ML Heating Underfloor
 
+## [0.3.20] - 2026-11-29
+
+### Added
+- Trajectory bias log: regime features (`d_outlet_60`, `sp_age_min`; resolved rows carry `regime` with trend60/pv_now) and `analyze_trajectory_bias.py` section 5 (prediction error by slope / setpoint shift / PV).
+
+### Fixed
+- Trajectory bias: resolved windows containing an observation gap > 20 min (blocking/defrost cycles) are skipped (`obs_gap`) instead of being used for fitting; log rows now carry `max_gap_min`.
+
 ## [0.3.19] - 2026-11-29
 
 ### Fixed
