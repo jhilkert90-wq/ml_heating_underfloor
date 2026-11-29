@@ -461,3 +461,18 @@ def test_real_state_manager_roundtrip_through_file(tmp_path):
     assert tracker2.delta_est == pytest.approx(tracker.delta_est)
     assert tracker2.n_fit == tracker.n_fit
     assert len(tracker2.state["pending"]) == len(tracker.state["pending"])
+
+
+def test_window_with_observation_gap_is_not_used_for_fitting(tmp_path):
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / "x.jsonl"))
+    room = SyntheticRoom()
+    now = _run(tracker, room, cycles=2)
+    # blocking (e.g. defrost): no cycles / observations for 40 minutes
+    for _ in range(4):
+        room.advance(28.0)
+    _run(tracker, room, cycles=8, start=now + 2400.0)
+    rows = [r for r in _rows(tracker.log_path) if r["type"] == "resolved"]
+    gapped = [r for r in rows if r["skip_reason"] == "obs_gap"]
+    assert gapped
+    assert all(not r["used_in_fit"] for r in gapped)
