@@ -446,3 +446,19 @@ class TestPerEntityCoverageGap:
                 assert result is not None
                 # HA should NOT have been called (source=influx)
                 ha_mock.assert_not_called()
+
+
+def test_missing_entity_history_does_not_shift_columns():
+    from src.ha_history_service import _ha_history_to_dataframe
+
+    ids = ["sensor.a", "sensor.b", "sensor.c"]
+    stamp = "2026-01-01T00:00:00+00:00"
+    raw = [
+        [{"entity_id": "sensor.a", "state": "1", "last_changed": stamp}],
+        [{"entity_id": "sensor.c", "state": "3", "last_changed": stamp}],
+    ]
+    df = _ha_history_to_dataframe(
+        raw, {i: i.split(".")[1] for i in ids}, ids
+    )
+    assert df["a"].iloc[0] == 1 and df["c"].iloc[0] == 3
+    assert "b" not in df.columns

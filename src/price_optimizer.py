@@ -27,6 +27,10 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
+# Below this spread (EUR/kWh) a day has no cheap or expensive hours.
+_MIN_DAILY_SPREAD_EUR = 0.005
+
+
 class PriceLevel(str, Enum):
     CHEAP = "cheap"
     NORMAL = "normal"
@@ -556,7 +560,10 @@ class PriceOptimizer:
         self._last_price = current_price
         self._last_thresholds = (cheap_threshold, expensive_threshold)
 
-        if current_price <= cheap_threshold:
+        if float(prices.max() - prices.min()) < _MIN_DAILY_SPREAD_EUR:
+            # Flat tariff day: nothing is cheaper than anything else.
+            level = PriceLevel.NORMAL
+        elif current_price <= cheap_threshold:
             level = PriceLevel.CHEAP
         elif current_price >= expensive_threshold:
             level = PriceLevel.EXPENSIVE

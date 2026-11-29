@@ -28,6 +28,7 @@ try:
     from .thermal_config import ThermalParameterConfig
     from .unified_thermal_state import get_thermal_state_manager
     from .outlet_effectiveness_curve import calibrate_curve
+    from .training_grid import coarsen_history, data_step_minutes
 except ImportError:
     # Direct import fallback for standalone execution
     import config
@@ -37,6 +38,7 @@ except ImportError:
     from thermal_config import ThermalParameterConfig
     from unified_thermal_state import get_thermal_state_manager
     from outlet_effectiveness_curve import calibrate_curve
+    from training_grid import coarsen_history, data_step_minutes
 
 
 def train_thermal_equilibrium_model(state_manager=None, method: str = "scipy"):
@@ -1474,6 +1476,7 @@ def filter_stable_periods(
         'outlet_unstable': 0, 'low_flow': 0, 'passed': 0
     }
 
+    data_step = data_step_minutes(df)
     for i in range(window_size + grace_period_samples, len(df) - window_size):
         filter_stats['total_checked'] += 1
 
@@ -1567,7 +1570,11 @@ def filter_stable_periods(
         pv_history = []
         if pv_col in df.columns:
             hist_start = max(0, i - 36)
-            pv_history = df[pv_col].iloc[hist_start: i + 1].tolist()
+            pv_history = coarsen_history(
+                df[pv_col].iloc[hist_start: i + 1].tolist(),
+                data_step,
+                config.HISTORY_STEP_MINUTES,
+            )
 
         period = {
             'indoor_temp': center_row[indoor_col],
@@ -1977,6 +1984,7 @@ def _filter_pv_periods_from_df(df, hlc=None, oe=None):
     # Pre-extract full PV column from the ORIGINAL df (sorted) for history
     # lookback.  The original df index lets us look back 36 samples (~3h).
     df_sorted = df.sort_values('_time').reset_index(drop=True)
+    data_step = data_step_minutes(df_sorted)
     pv_all = df_sorted[pv_col].values.astype(float)
     # Map each pv_df row back to its position in the original sorted df
     # via the _time column for efficient lookback.
@@ -2000,7 +2008,11 @@ def _filter_pv_periods_from_df(df, hlc=None, oe=None):
 
         # PV history: up to 36 samples lookback (3 hours at 5-min steps)
         hist_start = max(0, orig_idx - 36)
-        pv_history = pv_all[hist_start:orig_idx + 1].tolist()
+        pv_history = coarsen_history(
+            pv_all[hist_start:orig_idx + 1].tolist(),
+            data_step,
+            config.HISTORY_STEP_MINUTES,
+        )
 
         periods.append({
             'indoor_temp': float(row[indoor_col]),

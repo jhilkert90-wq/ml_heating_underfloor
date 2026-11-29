@@ -153,7 +153,7 @@ def _ha_history_to_dataframe(
     entity_map : dict
         Full entity_id → short column name.
     entity_ids : list
-        The entity IDs that were requested (same order as raw_histories).
+        The entity IDs that were requested.
     freq : str
         Target resampling frequency (default ``"5min"``).
 
@@ -170,9 +170,20 @@ def _ha_history_to_dataframe(
     per_entity_series: Dict[str, pd.Series] = {}
 
     for idx, history in enumerate(raw_histories):
-        if idx >= len(entity_ids):
-            break
-        eid = entity_ids[idx]
+        # HA leaves out entities without history, so the list position does
+        # not identify the entity. The records name it (with
+        # minimal_response only the first one does).
+        eid = next(
+            (r["entity_id"] for r in history if r.get("entity_id")), None
+        )
+        if eid is None and idx < len(entity_ids):
+            eid = entity_ids[idx]
+        if eid not in entity_ids:
+            if history:
+                logger.warning(
+                    "HA history: cannot assign result %d to an entity", idx
+                )
+            continue
         col_name = entity_map.get(eid, eid.split(".", 1)[-1])
         is_binary = _is_binary_entity(eid)
 

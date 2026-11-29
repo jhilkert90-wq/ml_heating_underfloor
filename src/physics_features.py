@@ -654,24 +654,14 @@ def build_physics_features(
     )
     thermal_demand_forecast = max(0.0, thermal_demand_delta * 0.1)
 
-    # FIX: Handle missing history (defaults) to prevent artificial gradients
-    # If history is default (21.0) but actual is different, clamp to actual
-    # to avoid a fake massive temperature drop skewing gradient/lag features.
+    # Without any history the placeholder values would fake a temperature
+    # jump: use the current reading. A measured 21.0 is a normal value.
+    if history_sample_count == 0:
+        indoor_history = [actual_indoor_f] * len(indoor_history)
     hist_start = float(indoor_history[0])
-    if hist_start == 21.0 and abs(actual_indoor_f - 21.0) > 0.5:
-        hist_start = actual_indoor_f
-
     hist_10m = float(indoor_history[-1])
-    if hist_10m == 21.0 and abs(actual_indoor_f - 21.0) > 0.5:
-        hist_10m = actual_indoor_f
-
     hist_60m = float(indoor_history[-6])
-    if hist_60m == 21.0 and abs(actual_indoor_f - 21.0) > 0.5:
-        hist_60m = actual_indoor_f
-
     hist_30m = float(indoor_history[-3])
-    if hist_30m == 21.0 and abs(actual_indoor_f - 21.0) > 0.5:
-        hist_30m = actual_indoor_f
 
     # Build enhanced feature dictionary with thermal momentum features
     features = {
@@ -713,7 +703,12 @@ def build_physics_features(
         **{f'cloud_cover_forecast_{h}h': float(cloud_cover_forecasts[h - 1]) for h in range(1, _n_fc_full + 1)},
         # P0 Priority: Thermal momentum analysis (3 features)
         'temp_diff_indoor_outdoor': actual_indoor_f - outdoor_temp_f,
-        'indoor_temp_gradient': ((actual_indoor_f - hist_start) / time_period),
+        # Change per hour between the two newest history steps (matches the
+        # per-cycle gradient used in the ML calibrations).
+        'indoor_temp_gradient': (
+            (float(indoor_history[-1]) - float(indoor_history[-2]))
+            / time_period
+        ),
         'outlet_indoor_diff': outlet_temp_f - actual_indoor_f,
         # P0 Priority: Extended lag features (4 features)
         'indoor_temp_lag_10m': hist_10m,  # 10 min ago

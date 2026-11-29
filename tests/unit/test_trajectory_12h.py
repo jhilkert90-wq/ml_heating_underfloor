@@ -98,15 +98,15 @@ class TestHAClientForecast12h:
         assert result[0] == 0.0
         assert result[11] == 55.0
 
-    def test_get_hourly_forecast_error_returns_n_zeros(self, monkeypatch):
-        """On request failure the method returns TRAJECTORY_STEPS zeros."""
+    def test_get_hourly_forecast_error_returns_empty_list(self, monkeypatch):
+        """On failure there is no forecast; callers use the current value."""
         client = self._make_client()
         monkeypatch.setattr(config, "TRAJECTORY_STEPS", 12)
         import requests
         with patch("requests.post", side_effect=requests.RequestException("fail")):
             result = client.get_hourly_forecast()
 
-        assert result == [0.0] * 12
+        assert result == []
 
 
 # ---------------------------------------------------------------------------

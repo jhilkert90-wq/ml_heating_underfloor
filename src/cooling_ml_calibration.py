@@ -33,6 +33,11 @@ import os
 from datetime import datetime
 from typing import Any, Optional
 
+try:
+    from src.training_grid import resample_to_step
+except ImportError:
+    from training_grid import resample_to_step  # type: ignore
+
 logger = logging.getLogger(__name__)
 
 # Indoor temperature threshold above which solar overheat protection (roller
@@ -303,6 +308,11 @@ def calibrate_cooling_ml(
         return False
 
     logger.info("Fetched %d rows of historical data", len(df))
+
+    # The step counts below assume one row per control cycle.
+    df = resample_to_step(
+        df, int(getattr(config, "CYCLE_INTERVAL_MINUTES", 10))
+    )
 
     # ── 2. Rename entity-ID columns → model-friendly names ─────────────
     indoor_col  = getattr(config, "INDOOR_TEMP_ENTITY_ID",  "sensor.rt_mittelwert").split(".", 1)[-1]

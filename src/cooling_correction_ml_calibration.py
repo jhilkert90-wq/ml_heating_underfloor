@@ -30,6 +30,11 @@ import os
 from datetime import datetime, timezone
 from typing import Optional
 
+try:
+    from src.training_grid import resample_to_step
+except ImportError:
+    from training_grid import resample_to_step  # type: ignore
+
 logger = logging.getLogger(__name__)
 
 # Module-level config import so tests can patch.
@@ -222,7 +227,9 @@ def calibrate_cooling_correction_ml(
     label_horizon_h = int(
         getattr(config, "COOLING_ML_CORRECTION_LABEL_HORIZON_H", 4)
     )
-    steps_per_hour = int(getattr(config, "STEPS_PER_HOUR", 6))
+    steps_per_hour = round(
+        60 / float(getattr(config, "CYCLE_INTERVAL_MINUTES", 10))
+    )
     label_horizon_steps = label_horizon_h * steps_per_hour
 
     warm_threshold = float(
@@ -287,6 +294,11 @@ def calibrate_cooling_correction_ml(
         return False
 
     logger.info("Fetched %d rows of historical data", len(df))
+
+    # The step counts below assume one row per control cycle.
+    df = resample_to_step(
+        df, int(getattr(config, "CYCLE_INTERVAL_MINUTES", 10))
+    )
 
     # ── 3. Rename entity-ID columns → model-friendly names ─────────────
     indoor_col = getattr(

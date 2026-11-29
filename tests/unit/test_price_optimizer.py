@@ -118,11 +118,10 @@ class TestClassifyPrice:
         assert level == PriceLevel.NORMAL
 
     def test_flat_prices_all_equal(self, optimizer):
-        """All prices identical → all thresholds equal → CHEAP (<=)."""
+        """A flat day has no cheap hours (no permanent target offset)."""
         flat = [0.10] * 24
         level = optimizer.classify_price(0.10, flat)
-        # P33 = P67 = 0.10, current <= cheap_threshold → CHEAP
-        assert level == PriceLevel.CHEAP
+        assert level == PriceLevel.NORMAL
 
     def test_two_prices_minimum(self, optimizer):
         """Two prices is the minimum for percentile calc."""

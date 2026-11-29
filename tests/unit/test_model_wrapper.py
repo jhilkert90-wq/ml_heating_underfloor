@@ -10,8 +10,11 @@ from src.model_wrapper import (
     simplified_outlet_prediction, get_enhanced_model_wrapper
 )
 
-# Set a consistent cycle time for testing
-config.CYCLE_INTERVAL_MINUTES = 15
+
+@pytest.fixture(autouse=True)
+def _cycle_time(monkeypatch):
+    """Consistent cycle time for these tests only."""
+    monkeypatch.setattr(config, "CYCLE_INTERVAL_MINUTES", 15)
 
 
 @pytest.fixture(scope="function")

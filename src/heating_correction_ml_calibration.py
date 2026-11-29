@@ -32,6 +32,11 @@ import os
 from datetime import datetime, timezone
 from typing import Optional
 
+try:
+    from src.training_grid import resample_to_step
+except ImportError:
+    from training_grid import resample_to_step  # type: ignore
+
 logger = logging.getLogger(__name__)
 
 # Module-level config import so tests can patch `src.heating_correction_ml_calibration.config`.
@@ -326,6 +331,11 @@ def calibrate_heating_correction_ml(
         return False
 
     logger.info("Fetched %d rows of historical data", len(df))
+
+    # The step counts below assume one row per control cycle.
+    df = resample_to_step(
+        df, int(getattr(config, "CYCLE_INTERVAL_MINUTES", 10))
+    )
 
     # ── 2. Rename entity-ID columns → model-friendly names ─────────────
     indoor_col = getattr(
