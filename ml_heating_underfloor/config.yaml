@@ -180,7 +180,8 @@ options:
   cycle_interval_minutes: 10
   # The maximum allowable change (in degrees) for the outlet temperature setpoint in a single cycle
   max_temp_change_per_cycle: 2
-  # Training data source: "influx", "ha_history", or "auto"
+  # History data source: "influx", "ha_history", or "auto"
+  # auto: live control = HA history first, calibration = InfluxDB first
   training_data_source: "auto"
 
   # === Safety Configuration ===

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Live control loop and sensor-buffer startup now read Home Assistant history first with InfluxDB as fallback (`training_data_source: auto`). Previously they read InfluxDB only, so a sensor missing there silently yielded zero indoor trends. A warning is logged when no source has data.
+
 ## [0.2.0] - 2026-02-10
 
 ### Added

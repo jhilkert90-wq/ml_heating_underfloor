@@ -318,7 +318,7 @@ These must match your Home Assistant setup before first start:
 | `trajectory_steps` | `4` | Planning horizon in hours. 4 = 4 h ahead. |
 | `cycle_interval_minutes` | `10` | Minutes between each learn-and-predict cycle. |
 | `confidence_threshold` | `2.0` | Minimum confidence before ML takes control (scale 0.1–10). |
-| `training_data_source` | `auto` | `auto` tries InfluxDB then falls back to HA history API. |
+| `training_data_source` | `auto` | `auto`: live control reads HA history first (InfluxDB fallback); calibration reads InfluxDB first (HA fallback). |
 | `electricity_price_enabled` | `false` | Enable Tibber price-based target temperature shifting. |
 | `pv_surplus_cheap_enabled` | `false` | Raise setpoint when PV surplus exceeds threshold (W). |
 

@@ -119,10 +119,13 @@ def test_main_loop_heating_off(
     """Test main loop skips when heating is off and loop breaks."""
     # Arrange
     mock_ha_client = MagicMock()
-    # On the second run of the main loop, create_ha_client will raise an
-    # exception. This will be caught, and then poll_for_blocking will be
-    # called, which will raise a second exception to stop the test.
-    mock_create_ha_client.side_effect = [mock_ha_client, Exception("Stop loop")]
+    # The first client hydrates the sensor buffer at startup. On the second
+    # run of the main loop, create_ha_client will raise an exception. This
+    # will be caught, and then poll_for_blocking will be called, which will
+    # raise a second exception to stop the test.
+    mock_create_ha_client.side_effect = [
+        mock_ha_client, mock_ha_client, Exception("Stop loop")
+    ]
 
     # Mock BlockingStateManager
     mock_blocking_manager = MockBlockingStateManager.return_value

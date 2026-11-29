@@ -363,10 +363,10 @@ configuration:
       to make in one cycle. Prevents abrupt jumps that could stress the heat pump.
       Default: 2°C.'
   training_data_source:
-    name: '[ML] Trainingsdatenquelle'
-    description: Source of historical data for initial calibration. 'auto' tries InfluxDB
-      first then falls back to HA history API. 'influx' forces InfluxDB. 'ha_history'
-      forces HA history API.
+    name: '[ML] Datenquelle für Historie'
+    description: 'Quelle der Sensorhistorie. auto: laufende Regelung zuerst HA-Historie,
+      dann InfluxDB; Kalibrierung zuerst InfluxDB, dann HA-Historie. influx: nur
+      InfluxDB. ha_history: nur HA-Historie.'
   clamp_min_abs:
     name: '[Sicherheit] Minimale Vorlauftemperatur (°C)'
     description: 'Absolute minimum allowed outlet temperature in heating mode. For

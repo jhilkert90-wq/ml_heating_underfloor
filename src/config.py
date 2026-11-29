@@ -107,7 +107,9 @@ PREDICTION_HORIZON_STEPS: int = int(
 # The number of hours of historical data to use for initial training.
 TRAINING_LOOKBACK_HOURS: int = int(os.getenv("TRAINING_LOOKBACK_HOURS", "168"))
 
-# Training data source for calibration: "influx", "ha_history", or "auto"
+# History data source: "influx", "ha_history", or "auto".
+# "auto": the live control loop reads HA history first (InfluxDB fallback);
+# calibration reads InfluxDB first (HA fallback) because of its long lookback.
 # "auto" tries InfluxDB first, falls back to HA history API.
 TRAINING_DATA_SOURCE: str = os.getenv("TRAINING_DATA_SOURCE", "auto")
 

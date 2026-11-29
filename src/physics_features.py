@@ -26,11 +26,13 @@ try:
     from . import config
     from .ha_client import HAClient
     from .influx_service import InfluxService, INLET_HISTORY_FALLBACK_DEFAULT
+    from .live_history import fetch_live_histories
     from .sensor_buffer import SensorBuffer
 except ImportError:
     import config  # type: ignore
     from ha_client import HAClient  # type: ignore
     from influx_service import InfluxService, INLET_HISTORY_FALLBACK_DEFAULT  # type: ignore
+    from live_history import fetch_live_histories  # type: ignore
     from sensor_buffer import SensorBuffer  # type: ignore
 
 
@@ -280,20 +282,6 @@ def build_physics_features(
     # Get extended history for thermal momentum features
     # Need 18 steps for 180-minute solar lag buffer (18 * 10min = 180min)
     extended_steps = max(18, config.HISTORY_STEPS)
-    outlet_history = influx_service.fetch_outlet_history(extended_steps)
-    indoor_history = influx_service.fetch_indoor_history(extended_steps)
-    pv_history = influx_service.fetch_pv_history(extended_steps)
-    get_history_sample_count = getattr(
-        influx_service, "get_history_sample_count", None
-    )
-    history_sample_count = (
-        get_history_sample_count(config.INDOOR_TEMP_ENTITY_ID)
-        if callable(get_history_sample_count)
-        else 0
-    )
-    indoor_history_available = (
-        isinstance(history_sample_count, int) and history_sample_count >= 6
-    )
     # Need enough points to represent a 60-minute inlet lag at current history cadence.
     history_step_minutes = max(
         1,
@@ -306,8 +294,16 @@ def build_physics_features(
         ),
     )
     steps_per_hour = max(1, int(round(60 / history_step_minutes)))
+    # HA history first, InfluxDB as fallback (see live_history).
     # +1 keeps indexing stable for the "now vs N-steps-ago" delta pattern.
-    inlet_lag_history = influx_service.fetch_inlet_history(steps_per_hour + 1)
+    histories = fetch_live_histories(
+        ha_client, influx_service, extended_steps, steps_per_hour + 1
+    )
+    outlet_history = histories["outlet"][0]
+    indoor_history, history_sample_count = histories["indoor"]
+    pv_history = histories["pv"][0]
+    inlet_lag_history = histories["inlet"][0]
+    indoor_history_available = history_sample_count >= 6
     
     if len(indoor_history) < 6 or len(outlet_history) < 3:
         logging.error(

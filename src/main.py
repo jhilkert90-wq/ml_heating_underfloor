@@ -28,6 +28,7 @@ from . import config
 from .thermal_constants import PhysicsConstants
 from .ha_client import create_ha_client, get_sensor_attributes
 from .influx_service import create_influx_service
+from .live_history import fetch_recent_readings
 from .physics_calibration import (
     train_thermal_equilibrium_model,
     validate_thermal_model,
@@ -391,9 +392,9 @@ def main():
     # Initialize the circular buffer for sensor smoothing
     sensor_buffer = SensorBuffer(max_age_minutes=120)
 
-    # Hydrate buffer from InfluxDB (Startup only)
+    # Hydrate buffer from sensor history (Startup only)
     try:
-        logging.info("💧 Hydrating sensor buffer from InfluxDB...")
+        logging.info("💧 Hydrating sensor buffer from sensor history...")
         # Define sensors to hydrate
         hydration_sensors = [
             config.INDOOR_TEMP_ENTITY_ID,
@@ -406,9 +407,11 @@ def main():
         ]
 
         # Fetch raw history
-        history_data = influx_service.fetch_recent_history(
+        history_data = fetch_recent_readings(
+            create_ha_client(),
+            influx_service,
             hydration_sensors,
-            lookback_minutes=120
+            lookback_minutes=120,
         )
 
         # Hydrate the buffer

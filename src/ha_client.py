@@ -931,6 +931,7 @@ class HAClient:
         entity_ids: List[str],
         start_time: datetime,
         end_time: Optional[datetime] = None,
+        timeout: float = 120,
     ) -> Optional[List[List[Dict[str, Any]]]]:
         """
         Fetch historical state data for multiple entities from HA REST API.
@@ -944,6 +945,7 @@ class HAClient:
             entity_ids: List of full entity IDs to fetch.
             start_time: Start of the history window (timezone-aware).
             end_time: Optional end of the window (defaults to now).
+            timeout: Request timeout in seconds.
 
         Returns:
             A list of entity history arrays (one per entity), or None on
@@ -964,7 +966,7 @@ class HAClient:
 
         try:
             resp = requests.get(
-                url, headers=self.headers, params=params, timeout=120,
+                url, headers=self.headers, params=params, timeout=timeout,
             )
             resp.raise_for_status()
             data = resp.json()
