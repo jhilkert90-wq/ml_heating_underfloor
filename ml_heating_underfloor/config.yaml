@@ -434,6 +434,16 @@ options:
   # Exponential decay time constant for indoor temperature trend momentum bias (hours).
   # Higher values = longer trend persistence across trajectory steps. Min 0.1h.
   trend_decay_tau_hours: 1.5
+  # Trajectory level-bias correction (learns the equilibrium offset from 1 h-ahead
+  # residuals; JSONL log next to unified_thermal_state.json).
+  # off | shadow (learn + log, control unchanged) | apply (use in trajectory search).
+  trajectory_bias_mode: "shadow"
+  # EMA weight of one resolved residual (0.01-1.0).
+  trajectory_bias_alpha: 0.3
+  # Maximum learned equilibrium offset in K.
+  trajectory_bias_cap_k: 1.5
+  # Resolved samples needed before the offset is used.
+  trajectory_bias_min_samples: 3
 
   # === Shadow Mode Configuration ===
   # When enabled, ML runs as a dedicated shadow deployment without affecting
@@ -1103,6 +1113,10 @@ schema:
   trajectory_search_error_mode: "list(horizon_end|early_comfort_plus_horizon)"
   trajectory_search_early_steps: "list(1|2|3|4|6|8|10|12|16|24)"
   trend_decay_tau_hours: "float(0.1,24.0)"
+  trajectory_bias_mode: "list(off|shadow|apply)"
+  trajectory_bias_alpha: "float(0.01,1.0)"
+  trajectory_bias_cap_k: "float(0.0,5.0)"
+  trajectory_bias_min_samples: "int(1,24)"
   # Shadow Mode
   shadow_mode: "bool"
   ml_heating_control_entity: "str"

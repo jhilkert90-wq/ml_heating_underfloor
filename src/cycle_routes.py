@@ -580,6 +580,123 @@ def _heating_surplus_without_demand(ctx: CycleContext) -> bool:
         return False
 
 
+def step_trajectory_bias_begin(ctx: CycleContext) -> None:
+    """Resolve due predictions and update the trajectory level bias.
+
+    Best effort: a failure here must never affect the control loop.  The model
+    offset is always reset first so a failure cannot leave a stale value.
+    """
+    model = getattr(ctx.wrapper, "thermal_model", None)
+    if model is not None:
+        model.eq_bias_k = 0.0
+    if ctx.wrapper is not None:
+        ctx.wrapper._bias_sim = None
+    if config.TRAJECTORY_BIAS_MODE == "off" or ctx.climate_mode == "cooling":
+        return
+    try:
+        from .trajectory_bias import get_tracker
+        from .unified_thermal_state import get_thermal_state_manager
+
+        manager = ctx.state_manager or get_thermal_state_manager()
+        tracker = get_tracker(manager)
+        features = ctx.features_dict or {}
+        delta_t = features.get("delta_t")
+        hp_on = bool(
+            delta_t is not None and float(delta_t) >= 1.0
+        ) if delta_t is not None else False
+        indoor = (
+            ctx.prediction_indoor_temp
+            if ctx.prediction_indoor_temp is not None
+            else ctx.actual_indoor
+        )
+        summary = tracker.begin_cycle(
+            now=ctx.cycle_start_time,
+            indoor=indoor,
+            hp_on=hp_on,
+            fireplace_on=bool(ctx.fireplace_on),
+            model=model,
+            cycle=ctx.cycle_number,
+        )
+        logging.debug(
+            "Trajectory bias (%s): est=%+.3f K used=%+.3f K n_fit=%d resolved=%d",
+            summary["mode"], summary["delta_est"], summary["delta_used"],
+            summary["n_fit"], summary["resolved"],
+        )
+    except Exception:
+        logging.warning("Trajectory bias begin step failed", exc_info=True)
+
+
+def step_trajectory_bias_end(ctx: CycleContext) -> None:
+    """Store the raw prediction for later resolution and write the JSONL log."""
+    if config.TRAJECTORY_BIAS_MODE == "off" or ctx.climate_mode == "cooling":
+        return
+    try:
+        from .trajectory_bias import get_tracker
+        from .unified_thermal_state import get_thermal_state_manager
+
+        manager = ctx.state_manager or get_thermal_state_manager()
+        tracker = get_tracker(manager)
+        features = ctx.features_dict or {}
+        model = getattr(ctx.wrapper, "thermal_model", None)
+        delta_t = _safe_float(features.get("delta_t"))
+        outlet = (
+            ctx.applied_outlet_temp
+            if ctx.applied_outlet_temp is not None
+            else ctx.final_temp
+        )
+        # In shadow deployment (or when nothing was published) the recommended
+        # outlet is not what the plant ran, so it must not feed the learning.
+        applied = (
+            ctx.applied_outlet_temp is not None
+            and not ctx.effective_shadow_mode
+        )
+        params = None
+        if model is not None:
+            params = {
+                "tau": _safe_float(getattr(model, "thermal_time_constant", None)),
+                "hlc": _safe_float(getattr(model, "heat_loss_coefficient", None)),
+                "oe": _safe_float(getattr(model, "outlet_effectiveness", None)),
+                "slab_tau": _safe_float(
+                    getattr(model, "slab_time_constant_hours", None)
+                ),
+                "pv_w": _safe_float(getattr(model, "pv_heat_weight", None)),
+            }
+        info = {
+            "cycle": ctx.cycle_number,
+            "indoor": (
+                ctx.prediction_indoor_temp
+                if ctx.prediction_indoor_temp is not None
+                else ctx.actual_indoor
+            ),
+            "target": ctx.target_indoor_temp,
+            "trend60": features.get("indoor_temp_delta_60m"),
+            "outdoor": features.get("outdoor_temp", ctx.outdoor_temp),
+            "pv_now": features.get("pv_now"),
+            "inlet": features.get("inlet_temp"),
+            "delta_t": delta_t,
+            "hp_on": delta_t is not None and delta_t >= 1.0,
+            "fireplace_on": bool(ctx.fireplace_on),
+            "outlet_published": outlet,
+            "outlet_calc": ctx.suggested_temp,
+            "applied": applied,
+            "params": params,
+        }
+        tracker.record_cycle(
+            ctx.cycle_start_time, getattr(ctx.wrapper, "_bias_sim", None), info
+        )
+        tracker.persist()
+    except Exception:
+        logging.warning("Trajectory bias end step failed", exc_info=True)
+
+
+def _safe_float(value):
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if out == out and out not in (float("inf"), float("-inf")) else None
+
+
 def step_gradual_control(ctx: CycleContext) -> None:
     """Apply gradual temperature change limiting."""
     if ctx.actual_outlet_temp is None:
@@ -1673,11 +1790,13 @@ def _run_active_control_steps(ctx: CycleContext) -> None:
     else:
         step_heating_obs_buffer(ctx)
 
+    step_trajectory_bias_begin(ctx)
     step_prediction(ctx)
     step_gradual_control(ctx)
     step_ema_smoothing(ctx)
     step_setpoint_hold(ctx)
     step_update_ha(ctx)
+    step_trajectory_bias_end(ctx)
     step_log_metrics(ctx)
     step_update_ml_state_sensor(ctx)
     step_shadow_comparison(ctx)

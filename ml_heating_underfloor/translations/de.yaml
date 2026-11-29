@@ -682,6 +682,18 @@ configuration:
     description: 'Exponential decay time constant (hours) for the indoor temperature
       momentum bias in trajectory predictions. Higher = longer trend persistence across
       prediction steps. Min 0.1 h. Default: 1.5 h.'
+  trajectory_bias_mode:
+    name: '[Trajektorie] Level-Bias-Korrektur Modus'
+    description: 'off = aus, shadow = Gleichgewichts-Offset aus 1h-Residuen lernen und trajectory_bias_log.jsonl neben der unified-State-Datei schreiben, Regelung unverändert, apply = Offset zusätzlich in allen Trajektorien-Simulationen verwenden. Standard: shadow.'
+  trajectory_bias_alpha:
+    name: '[Trajektorie] Level-Bias EMA-Gewicht'
+    description: 'Gewicht eines aufgelösten 1h-Residuums beim Update des gelernten Gleichgewichts-Offsets (0,01-1,0). Standard: 0,3.'
+  trajectory_bias_cap_k:
+    name: '[Trajektorie] Level-Bias Kappung (K)'
+    description: 'Maximaler absoluter Gleichgewichts-Offset in K. Standard: 1,5.'
+  trajectory_bias_min_samples:
+    name: '[Trajektorie] Level-Bias Mindestanzahl Samples'
+    description: 'Anzahl aufgelöster Residuen, bevor der gelernte Offset verwendet wird (angewendet bzw. im Log ausgewertet). Standard: 3.'
   shadow_mode:
     name: '[Erweitert] Schattenmodus'
     description: When enabled, ML Heating calculates outlet temperatures and learns

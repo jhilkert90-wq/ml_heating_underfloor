@@ -2300,6 +2300,37 @@ class EnhancedModelWrapper:
 
             self._trajectory_simulator = (trajectory, _simulate_outlet)
 
+            # Raw / biased re-simulation for the trajectory level-bias tracker
+            # (src/trajectory_bias.py): same kwargs, explicit eq_bias_k.
+            def _simulate_bias(
+                _outlet: float, _bias: float, _kw=_traj_kwargs
+            ) -> list:
+                _res = self.thermal_model.predict_thermal_trajectory(
+                    **{
+                        **_kw,
+                        "outlet_temp": float(_outlet),
+                        "eq_bias_k": float(_bias),
+                        **self._hp_start_window_kwargs(float(_outlet)),
+                    }
+                )
+                return list(_res.get("trajectory", []))
+
+            _bias_inlet = (
+                self._current_features.get("inlet_temp")
+                if hasattr(self, "_current_features") else None
+            )
+            _bias_lo, _bias_hi = config.get_outlet_bounds(self._climate_mode)
+            try:
+                _bias_lo = max(_bias_lo, 23.0, float(_bias_inlet) - 1.0)
+            except (TypeError, ValueError):
+                _bias_lo = max(_bias_lo, 23.0)
+            self._bias_sim = {
+                "simulate": _simulate_bias,
+                "target": float(target_indoor),
+                "step_min": float(config.CYCLE_INTERVAL_MINUTES),
+                "bounds": (float(_bias_lo), float(_bias_hi)),
+            }
+
             _it = (
                 self._current_features.get("inlet_temp")
                 if hasattr(self, "_current_features") else None
