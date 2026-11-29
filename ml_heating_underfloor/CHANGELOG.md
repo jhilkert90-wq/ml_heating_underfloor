@@ -1,5 +1,10 @@
 # Changelog - ML Heating Underfloor
 
+## [0.3.17] - 2026-11-29
+
+### Fixed
+- Live control loop and sensor-buffer startup now read Home Assistant history first with InfluxDB as fallback (`training_data_source: auto`). Previously they read InfluxDB only, so a sensor missing there silently yielded zero indoor trends. A warning is logged when no source has data.
+
 ## [Unreleased]
 
 ### Added
