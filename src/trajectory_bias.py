@@ -62,6 +62,9 @@ MAX_AGE_S = 4.5 * 3600.0
 MAX_OBS_GAP_S = 25 * 60.0
 # A resolved window is only used for fitting if the HP ran this share of it ...
 MIN_HP_FRACTION = 0.6
+# ... the window has no observation hole longer than this (blocking / defrost
+# cycles record no observations, so such windows are not representative) ...
+MAX_WINDOW_GAP_S = 20 * 60.0
 # ... and the published setpoints stayed this close to the one assumed.
 MAX_SETPOINT_DEV_K = 0.8
 # Minimum |sensitivity| for converting a residual into an equilibrium offset.
@@ -339,7 +342,14 @@ class TrajectoryBiasTracker:
         fireplace = any(o[3] for o in window)
         devs = [abs(s[1] - outlet) for s in self.state["setpoints"] if t0 <= s[0] <= t1]
         dev = (sum(devs) / len(devs)) if devs else 0.0
-        return {"hp_frac": hp_frac, "fireplace": fireplace, "setpoint_dev": dev}
+        times = sorted([t0, t1] + [o[0] for o in window])
+        max_gap = max((b - a for a, b in zip(times, times[1:])), default=0.0)
+        return {
+            "hp_frac": hp_frac,
+            "fireplace": fireplace,
+            "setpoint_dev": dev,
+            "max_gap_s": max_gap,
+        }
 
     def _resolve_due(self, now: float) -> int:
         alpha = float(config.TRAJECTORY_BIAS_ALPHA)
@@ -374,6 +384,8 @@ class TrajectoryBiasTracker:
                     skip = "no_raw"
                 elif stats["fireplace"]:
                     skip = "fireplace"
+                elif stats["max_gap_s"] > MAX_WINDOW_GAP_S:
+                    skip = "obs_gap"
                 elif stats["hp_frac"] < MIN_HP_FRACTION:
                     skip = "hp_off"
                 elif stats["setpoint_dev"] > MAX_SETPOINT_DEV_K:
@@ -443,6 +455,7 @@ class TrajectoryBiasTracker:
                 "skip_reason": skip,
                 "used_in_fit": bool(used_in_fit),
                 "hp_frac": _r((stats or {}).get("hp_frac"), 2),
+                "max_gap_min": _r(((stats or {}).get("max_gap_s") or 0.0) / 60.0, 1) if stats else None,
                 "setpoint_dev": _r((stats or {}).get("setpoint_dev"), 2),
                 "delta_before": _r(delta_before),
                 "delta_after": _r(self.delta_est),

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Trajectory bias: resolved windows containing an observation gap > 20 min (blocking/defrost cycles) are skipped (`obs_gap`) instead of being used for fitting; log rows now carry `max_gap_min`.
+
 ## [0.2.0] - 2026-02-10
 
 ### Added
