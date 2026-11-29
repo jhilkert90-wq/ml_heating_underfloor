@@ -67,6 +67,8 @@ MIN_HP_FRACTION = 0.6
 MAX_WINDOW_GAP_S = 20 * 60.0
 # ... and the published setpoints stayed this close to the one assumed.
 MAX_SETPOINT_DEV_K = 0.8
+# Outlet step (K) between consecutive cycles that counts as a setpoint shift.
+SETPOINT_STEP_K = 0.5
 # Minimum |sensitivity| for converting a residual into an equilibrium offset.
 MIN_SENSITIVITY = 0.02
 
@@ -454,6 +456,7 @@ class TrajectoryBiasTracker:
                 "eligible": skip is None,
                 "skip_reason": skip,
                 "used_in_fit": bool(used_in_fit),
+                "regime": pend.get("feat"),
                 "hp_frac": _r((stats or {}).get("hp_frac"), 2),
                 "max_gap_min": _r(((stats or {}).get("max_gap_s") or 0.0) / 60.0, 1) if stats else None,
                 "setpoint_dev": _r((stats or {}).get("setpoint_dev"), 2),
@@ -464,6 +467,33 @@ class TrajectoryBiasTracker:
         )
 
     # -- cycle end: store prediction, log, what-if --------------------------
+    def _regime_features(
+        self, now: float, outlet: Optional[float], info: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Context that explains dynamic (non-level) prediction errors.
+
+        d_outlet_60: published outlet now minus ~60 min ago (setpoint shift).
+        sp_age_min: minutes since the last outlet step >= SETPOINT_STEP_K.
+        """
+        sps = sorted(self.state["setpoints"], key=lambda x: x[0])
+        d60 = None
+        if outlet is not None and sps:
+            ref = min(sps, key=lambda x: abs(x[0] - (now - 3600.0)))
+            if abs(ref[0] - (now - 3600.0)) <= 900.0:
+                d60 = outlet - ref[1]
+        age = None
+        chain = sps + ([[now, outlet]] if outlet is not None else [])
+        for a, b in zip(reversed(chain[:-1]), reversed(chain[1:])):
+            if abs(b[1] - a[1]) >= SETPOINT_STEP_K:
+                age = (now - b[0]) / 60.0
+                break
+        return {
+            "trend60": _r(_num(info.get("trend60"))),
+            "pv_now": _r(_num(info.get("pv_now")), 0),
+            "d_outlet_60": _r(d60, 2),
+            "sp_age_min": _r(age, 0),
+        }
+
     def record_cycle(
         self,
         now: float,
@@ -498,6 +528,9 @@ class TrajectoryBiasTracker:
             "outlet_calc": _r(_num(info.get("outlet_calc")), 2),
             "params": info.get("params"),
         }
+        feat = self._regime_features(now, outlet, info)
+        row["d_outlet_60"] = feat["d_outlet_60"]
+        row["sp_age_min"] = feat["sp_age_min"]
         if outlet is not None:
             self.state["setpoints"].append([float(now), float(outlet)])
 
@@ -560,6 +593,7 @@ class TrajectoryBiasTracker:
                     "corr": {k: _r(v, 4) for k, v in corr.items()},
                     "sens": {k: _r(v, 4) for k, v in sens.items()},
                     "delta_used": used,
+                    "feat": feat,
                     "valid": valid,
                     "why": why,
                     "open": sorted(raw.keys(), key=float),
