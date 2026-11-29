@@ -60,8 +60,10 @@ PROBE_K = -0.5
 MAX_AGE_S = 4.5 * 3600.0
 # Largest gap between two observations that may still be interpolated.
 MAX_OBS_GAP_S = 45 * 60.0
-# A resolved window is only used for fitting if the HP ran this share of it ...
-MIN_HP_FRACTION = 0.6
+# Minimum share of a window in which the HP ran. 0.0 = HP-off periods are learned
+# too (late starts / early stops of the HP are part of the error to correct);
+# hp_frac is still logged so this can be tightened later ...
+MIN_HP_FRACTION = 0.0
 # ... the window has no observation hole longer than this (blocking / defrost
 # cycles record no observations, so such windows are not representative) ...
 MAX_WINDOW_GAP_S = 45 * 60.0
@@ -553,8 +555,6 @@ class TrajectoryBiasTracker:
             }
             if not info.get("applied", True):
                 valid, why = False, "not_applied"
-            elif not info.get("hp_on"):
-                valid, why = False, "hp_off"
             elif info.get("fireplace_on"):
                 valid, why = False, "fireplace"
             else:

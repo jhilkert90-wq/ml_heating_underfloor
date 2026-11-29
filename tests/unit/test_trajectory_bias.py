@@ -156,13 +156,21 @@ def test_no_correction_before_min_samples(tmp_path):
     assert tracker.delta_used() == 0.0
 
 
-def test_hp_off_and_fireplace_windows_are_not_used_for_fitting(tmp_path):
-    for kwargs in ({"hp_on": False}, {"fireplace": True}):
-        manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
-        tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / "x.jsonl"))
-        _run(tracker, SyntheticRoom(), cycles=20, **kwargs)
-        assert tracker.n_fit == 0
-        assert tracker.delta_est == 0.0
+def test_fireplace_windows_are_not_used_for_fitting(tmp_path):
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / "x.jsonl"))
+    _run(tracker, SyntheticRoom(), cycles=20, fireplace=True)
+    assert tracker.n_fit == 0
+    assert tracker.delta_est == 0.0
+
+
+def test_hp_off_windows_are_learned_too(tmp_path):
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / "x.jsonl"))
+    _run(tracker, SyntheticRoom(true_bias=-1.0), cycles=20, hp_on=False)
+    assert tracker.n_fit > 0
+    rows = [r for r in _rows(tracker.log_path) if r["type"] == "resolved" and r["used_in_fit"]]
+    assert rows and all(r["hp_frac"] == 0.0 for r in rows)
 
 
 def test_setpoint_change_excludes_window(tmp_path):
@@ -181,9 +189,9 @@ def test_stale_offset_decays(tmp_path):
     tracker = tb.TrajectoryBiasTracker(manager)
     now = _run(tracker, SyntheticRoom(true_bias=-1.0), cycles=25)
     before = tracker.delta_est
-    # 6 h without valid samples (HP off): decay starts after STALE_H
+    # 6 h without valid samples (fireplace): decay starts after STALE_H
     room = SyntheticRoom(true_bias=-1.0)
-    _run(tracker, room, cycles=36, start=now, hp_on=False)
+    _run(tracker, room, cycles=36, start=now, fireplace=True)
     assert abs(tracker.delta_est) < abs(before)
 
 

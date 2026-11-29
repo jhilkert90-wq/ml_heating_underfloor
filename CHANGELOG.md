@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Enhanced test coverage for thermal physics edge cases and validation
 - Updated logging format to show rounded temperatures applied to HA sensors
 
+### Changed
+- Trajectory bias: windows in which the heat pump was off (`hp_off`) are learned as well, since late HP starts / early stops are part of the prediction error. Fireplace windows are still excluded; `hp_frac` stays in the log.
+
 ### Fixed
 - Trajectory bias: observation-gap tolerance raised from 20/25 to 45 min. Regular defrost (about 12 min every ~84 min, plus grace) leaves ~40 min without cycles; such windows are normal and must be learned, only longer outages are skipped.
 - **CRITICAL: Aggressive Trajectory Correction** - Eliminated outlet temperature doubling (0.5°C error → 65°C outlet) by replacing multiplicative with gentle additive corrections (0.5°C error → +2.5°C adjustment)
