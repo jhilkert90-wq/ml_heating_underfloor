@@ -46,6 +46,28 @@ The add-on requires configuration of various Home Assistant entities including:
 - InfluxDB connection (for historical data)
 - Optional: PV forecast, fireplace detection, solar correction, etc.
 
+### InfluxDB 1.x / 2.x
+
+Set `influx_version` to `v2` (default; `influx_token`, `influx_org`) or `v1`
+(`influx_username`, `influx_password`). With v1, `influx_bucket` and
+`influx_features_bucket` name a `database` or `database/retention_policy`.
+The databases must already exist.
+
+### Differently named InfluxDB history
+
+The dashboard page **InfluxDB Mapping** assigns existing InfluxDB data to each
+input sensor: search for the old name, add it with a "valid until" time (and an
+optional offset), check the preview and save. Outside the listed periods the
+current entity name is used. The mapping affects InfluxDB reads only and is
+applied without a restart. If you exchange an entity in the add-on settings,
+assign the mapping to the new entity again.
+
+### Live status
+
+Every entity field on the **Settings** page shows below it whether the entity
+exists and its current value. The **InfluxDB Mapping** page shows the latest
+InfluxDB value of each sensor and, for every mapping row, how much data it finds.
+
 ### Key Underfloor Parameters
 
 | Parameter | Default | Description |

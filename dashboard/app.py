@@ -13,6 +13,8 @@ from app_utils import safe_directory_file_count
 
 # Add app directory to Python path
 sys.path.append('/app')
+# Repository root (equals /app in the container): needed to import ``src``.
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Page configuration MUST be the very first Streamlit command.
 # Placing it at module level ensures it runs before any other st.* call,
@@ -42,6 +44,7 @@ try:
     from components.counterfactual import render_counterfactual
     from components.backup import render_backup
     from components.profiles import render_profiles
+    from components.influx_mapping import render_influx_mapping
     from components.settings import render_settings
 except ImportError:
     st.error("Dashboard components not available. Ensure all component files are present.")
@@ -66,8 +69,8 @@ def main():
         # Navigation menu
         selected = option_menu(
             menu_title=None,
-            options=["Overview", "Control", "Performance", "Target-Hold Replay", "Backup", "Profiles", "Settings"],
-            icons=["speedometer2", "sliders", "bar-chart-line", "activity", "archive", "sliders2-vertical", "gear"],
+            options=["Overview", "Control", "Performance", "Target-Hold Replay", "Backup", "Profiles", "InfluxDB Mapping", "Settings"],
+            icons=["speedometer2", "sliders", "bar-chart-line", "activity", "archive", "sliders2-vertical", "diagram-3", "gear"],
             menu_icon="cast",
             default_index=0,
             styles={
@@ -116,6 +119,8 @@ def main():
         render_backup()
     elif selected == "Profiles":
         render_profiles()
+    elif selected == "InfluxDB Mapping":
+        render_influx_mapping()
     elif selected == "Settings":
         render_settings()
     

@@ -272,3 +272,13 @@ def test_wp_forecast_options_have_own_dashboard_group():
     ):
         assert metadata.fields[key].group.slug == "wp_forecast", key
     assert metadata.fields["price_cost_max_overshoot_k"].group.slug == "price_pv"
+
+
+def test_review_masks_secret_values():
+    from dashboard.components.settings import _display_value
+
+    fields = load_settings_metadata().fields
+    assert _display_value(fields["influx_token"], "abc") != "abc"
+    assert _display_value(fields["influx_password"], "abc") != "abc"
+    assert _display_value(fields["influx_password"], "") == ""
+    assert _display_value(fields["influx_url"], "http://x") == "http://x"

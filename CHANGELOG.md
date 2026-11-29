@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- InfluxDB 1.x support (InfluxQL, user/password) for reading and writing, selectable with `influx_version: v1|v2` (default `v2`). For v1, bucket options name `database` or `database/retention_policy`; the features database must already exist.
+- Sensor mapping for differently named InfluxDB history: per input sensor any number of entries (entity_id, measurement, field, tags, valid from/until, scale, offset) are chained with the current name. Edited on the new dashboard page "InfluxDB Mapping" (name search, preview, save); stored in `influx_sensor_mapping.json` next to the thermal state file and applied without restart.
+- Live status on the dashboard: below every entity field on the Settings page the current Home Assistant value (refreshed every 30 s); on the "InfluxDB Mapping" page the latest InfluxDB value per sensor and, for every mapping row, whether it finds data (days, date range, last value). The Settings page therefore no longer uses a form.
+
+### Fixed
+- Dashboard Settings page crashed (`ValueError: ... is not in list`) when a numeric drop-down option such as `trajectory_search_early_steps` had a number as value or default.
+
 ## [0.2.0] - 2026-02-10
 
 ### Added

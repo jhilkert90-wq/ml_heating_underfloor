@@ -562,27 +562,31 @@ configuration:
     description: 'Permutation-Importance-Grenzwert fuer inkrementelles Pruning.
       Features mit PI <= diesem Wert sind Kandidaten fuer schrittweise Entfernung.
       Standard: 0.001.'
+  influx_version:
+    name: '[InfluxDB] InfluxDB-Version'
+    description: 'v2 (Token und Organisation) oder v1 (Benutzer und Passwort). Gilt fuer Lesen und Schreiben.'
   influx_url:
     name: '[InfluxDB] InfluxDB-URL'
     description: Full URL of your InfluxDB instance including protocol and port (e.g.
       http://192.168.0.10:8086). Required for historical calibration and metrics export.
   influx_token:
     name: '[InfluxDB] InfluxDB-API-Token'
-    description: InfluxDB API token with read access to the Home Assistant data bucket
-      and write access to the features bucket. Leave empty if InfluxDB is not used.
+    description: 'Nur v2. API-Token mit Leserecht auf den HA-Bucket und Schreibrecht auf den Features-Bucket.'
   influx_org:
     name: '[InfluxDB] InfluxDB-Organisation'
-    description: Your InfluxDB organisation name (e.g. 'home'). Found in your InfluxDB
-      settings.
+    description: 'Nur v2. Name der InfluxDB-Organisation (z. B. home).'
   influx_bucket:
     name: '[InfluxDB] InfluxDB-Bucket (HA-Daten)'
-    description: The InfluxDB bucket where your Home Assistant historical sensor data
-      is stored. Used for initial calibration.
+    description: 'Bucket mit den Home-Assistant-Daten. Bei v1: Datenbank oder Datenbank/Retention-Policy (z. B. home_assistant/autogen). Abweichende Sensornamen werden auf der Dashboard-Seite "InfluxDB Mapping" zugeordnet.'
+  influx_username:
+    name: '[InfluxDB] InfluxDB-Benutzer (v1)'
+    description: 'Nur v1. Leer lassen, wenn keine Anmeldung noetig ist.'
+  influx_password:
+    name: '[InfluxDB] InfluxDB-Passwort (v1)'
+    description: 'Nur v1. Passwort des InfluxDB-Benutzers.'
   influx_features_bucket:
     name: '[InfluxDB] InfluxDB-Features-Bucket'
-    description: The InfluxDB bucket ML Heating writes generated feature metrics to.
-      Created automatically if it does not exist. A '_shadow' suffix is appended in
-      shadow mode.
+    description: 'Ziel fuer die von ML Heating erzeugten Metriken. Bei v1 eine Datenbank, die bereits existieren muss. Im Shadow-Modus wird _shadow angehaengt.'
   influx_metrics_export_interval_cycles:
     name: '[InfluxDB] Metrikexport-Intervall (Zyklen)'
     description: 'How many learning cycles pass between each export of adaptive learning

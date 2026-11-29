@@ -71,6 +71,12 @@ HASS_HEADERS: dict[str, str] = {
     "Authorization": f"Bearer {HASS_TOKEN}",
     "Content-Type": "application/json",
 }
+# INFLUX_VERSION "v2" (token/org/bucket, Flux) or "v1" (user/password,
+# InfluxQL).  For v1 the bucket names are "database" or
+# "database/retention_policy".
+INFLUX_VERSION: str = os.getenv("INFLUX_VERSION", "v2")
+INFLUX_USERNAME: str = os.getenv("INFLUX_USERNAME", "")
+INFLUX_PASSWORD: str = os.getenv("INFLUX_PASSWORD", "")
 INFLUX_URL: str = os.getenv("INFLUX_URL", "https://influxdb.erbehome.de")
 INFLUX_TOKEN: str = os.getenv("INFLUX_TOKEN", "")
 INFLUX_ORG: str = os.getenv("INFLUX_ORG", "erbehome")
@@ -90,6 +96,15 @@ UNIFIED_STATE_FILE_COOLING: str = os.getenv(
 )
 CALIBRATION_BASELINE_FILE: str = os.getenv(
     "CALIBRATION_BASELINE_FILE", "/opt/ml_heating/calibrated_baseline.json"
+)
+
+# Names under which existing InfluxDB history is stored, per input sensor.
+# Edited on the dashboard page "InfluxDB Mapping".
+INFLUX_MAPPING_FILE: str = os.getenv(
+    "INFLUX_MAPPING_FILE",
+    os.path.join(
+        os.path.dirname(UNIFIED_STATE_FILE), "influx_sensor_mapping.json"
+    ),
 )
 
 # --- Model & History Parameters ---
