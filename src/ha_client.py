@@ -272,7 +272,7 @@ class HAClient:
             n: Number of forecast hours to fetch. Defaults to config.TRAJECTORY_STEPS.
         Returns:
             A list of forecasted temperatures for the next n hours,
-            or a default list of zeros if the call fails.
+            or an empty list if no temperature forecast is available.
         """
         if n is None:
             n = config.TRAJECTORY_STEPS
@@ -293,23 +293,36 @@ class HAClient:
             logging.debug(
                 "Weather forecast request failed: %s", exc
             )
-            return [0.0] * n
+            return []
 
         try:
             forecast_list = data["weather.home"]["forecast"]
         except (KeyError, TypeError):
-            return [0.0] * n
+            return []
 
-        # Extract the temperature from the first n forecast entries.
+        # Extract the temperature from the first n forecast entries.  An
+        # entry without one takes the neighbouring value: 0 °C is a real
+        # winter temperature and must not stand for "missing".
+        temps = [
+            entry.get("temperature") if isinstance(entry, dict) else None
+            for entry in forecast_list[:n]
+        ]
+        temps = [
+            round(t, 2) if isinstance(t, (int, float)) else None
+            for t in temps
+        ]
+        previous = next((t for t in temps if t is not None), None)
+        if previous is None:
+            logging.warning("Weather forecast contains no temperatures")
+            return []
         result = []
-        for entry in forecast_list[:n]:
-            temp = entry.get("temperature") if isinstance(entry, dict) else None
-            result.append(
-                round(temp, 2) if isinstance(temp, (int, float)) else 0.0
-            )
+        for temp in temps:
+            previous = previous if temp is None else temp
+            result.append(previous)
         # Pad to n if less
         while len(result) < n:
-            result.append(result[-1] if result else 0.0)
+            result.append(result[-1])
+
         return result
 
     def get_hourly_forecast_strict(
@@ -456,7 +469,7 @@ class HAClient:
             logging.debug("Delta calibration disabled, using raw forecasts")
             return raw_forecasts
         # Validate inputs
-        if not raw_forecasts or raw_forecasts[0] == 0.0:
+        if not raw_forecasts:
             logging.warning(
                 "Invalid raw forecast data, skipping delta calibration"
             )

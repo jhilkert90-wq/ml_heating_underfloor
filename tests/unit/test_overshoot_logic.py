@@ -13,6 +13,14 @@ from src.model_wrapper import (
 )
 from src import config
 
+def _restore_config_after(test_case):
+    """Undo the config changes of one test."""
+    for name in ("CYCLE_INTERVAL_MINUTES", "TRAJECTORY_STEPS"):
+        patcher = patch.object(config, name, getattr(config, name))
+        patcher.start()
+        test_case.addCleanup(patcher.stop)
+
+
 class TestOvershootLogic(unittest.TestCase):
     def setUp(self):
         self.wrapper = ModelWrapper()
@@ -22,6 +30,7 @@ class TestOvershootLogic(unittest.TestCase):
             del self.wrapper.thermal_model.predict_thermal_trajectory_with_forecasts
         
         # Mock config
+        _restore_config_after(self)
         config.CYCLE_INTERVAL_MINUTES = 30
         config.TRAJECTORY_STEPS = 4
         
@@ -173,6 +182,7 @@ class TestDisableOvershootCorrectionInCostMode(unittest.TestCase):
     def setUp(self):
         self.wrapper = ModelWrapper()
         self.wrapper.thermal_model = MagicMock()
+        _restore_config_after(self)
         config.CYCLE_INTERVAL_MINUTES = 30
         config.TRAJECTORY_STEPS = 4
         config.PV_TRAJ_FORECAST_MODE_ENABLED = False
@@ -258,6 +268,7 @@ class TestDisableOvershootCorrectionInForecastMode(unittest.TestCase):
     def setUp(self):
         self.wrapper = ModelWrapper()
         self.wrapper.thermal_model = MagicMock()
+        _restore_config_after(self)
         config.CYCLE_INTERVAL_MINUTES = 30
         config.TRAJECTORY_STEPS = 4
         config.PV_TRAJ_MIN_STEPS = 2

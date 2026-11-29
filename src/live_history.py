@@ -228,6 +228,33 @@ def fetch_live_histories(
     return result
 
 
+def _close_binary_states(
+    rows: Samples, end: datetime
+) -> Samples:
+    """
+    Mark until when an on/off sensor was on.
+
+    HA reports changes only, so "on" would appear to end at the moment it
+    started. Add an "on" reading right before each switch-off, and one at
+    ``end`` if the sensor is still on.
+    """
+    if not rows or any(value not in (0.0, 1.0, None) for _, value in rows):
+        return rows
+    result: List[Tuple[datetime, float]] = []
+    for position, (stamp, value) in enumerate(rows):
+        result.append((stamp, value))
+        if value != 1.0:
+            continue
+        if position + 1 == len(rows):
+            if end > stamp:
+                result.append((end, value))
+        elif rows[position + 1][1] == 0.0:
+            before_off = rows[position + 1][0] - timedelta(milliseconds=1)
+            if before_off > stamp:
+                result.append((before_off, value))
+    return result
+
+
 def fetch_recent_readings(
     ha_client: Any,
     influx_service: Any,
@@ -249,7 +276,9 @@ def fetch_recent_readings(
         )
         for entity_id, rows in samples.items():
             result[entity_id] = [
-                (stamp, value) for stamp, value in rows if value is not None
+                (stamp, value)
+                for stamp, value in _close_binary_states(rows, end)
+                if value is not None
             ]
 
     missing = [e for e in entity_ids if e not in result]
