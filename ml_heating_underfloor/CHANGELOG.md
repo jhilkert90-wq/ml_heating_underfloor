@@ -1,5 +1,11 @@
 # Changelog - ML Heating Underfloor
 
+## [0.3.18] - 2026-11-29
+
+### Added
+- **Trajectory level-bias correction** (`src/trajectory_bias.py`): learns a persistent equilibrium offset (`eq_bias_k`) from 1 h-ahead trajectory residuals, stored in `operational_state.trajectory_bias` of the unified thermal state. Mode `shadow` (default) only learns and logs, `apply` uses the offset in all trajectory simulations.
+- `trajectory_bias_log.jsonl` next to `unified_thermal_state.json`: one `cycle` row per cycle (raw/corrected predictions at 0.5/1/2/3 h, what-if outlets with and without bias) and one `resolved` row per elapsed lead time. Evaluate with `scripts/analyze_trajectory_bias.py`.
+
 ## [0.3.17] - 2026-11-29
 
 ### Fixed
