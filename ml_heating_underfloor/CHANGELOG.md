@@ -1,5 +1,10 @@
 # Changelog - ML Heating Underfloor
 
+## [0.3.19] - 2026-11-29
+
+### Fixed
+- Trajectory bias: resolved windows containing an observation gap > 20 min (blocking/defrost cycles) are skipped (`obs_gap`) instead of being used for fitting; log rows now carry `max_gap_min`.
+
 ## [0.3.18] - 2026-11-29
 
 ### Added
