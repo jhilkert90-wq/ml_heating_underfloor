@@ -628,6 +628,9 @@ def step_trajectory_bias_begin(ctx: CycleContext) -> None:
 
 def step_trajectory_bias_end(ctx: CycleContext) -> None:
     """Store the raw prediction for later resolution and write the JSONL log."""
+    # The offset belongs to this cycle's planning only; learning calls must
+    # see the raw model.
+    _clear_trajectory_bias(ctx)
     if config.TRAJECTORY_BIAS_MODE == "off" or ctx.climate_mode == "cooling":
         return
     try:
@@ -687,6 +690,34 @@ def step_trajectory_bias_end(ctx: CycleContext) -> None:
         tracker.persist()
     except Exception:
         logging.warning("Trajectory bias end step failed", exc_info=True)
+
+
+def _clear_trajectory_bias(ctx: CycleContext) -> None:
+    model = getattr(ctx.wrapper, "thermal_model", None)
+    if model is not None:
+        model.eq_bias_k = 0.0
+
+
+def step_trajectory_bias_blocked(ctx: CycleContext) -> None:
+    """Exclude windows with a non-defrost interruption (DHW etc.) from fitting.
+
+    Short regular defrosts stay usable (see ``MAX_WINDOW_GAP_S``).
+    """
+    if config.TRAJECTORY_BIAS_MODE == "off" or ctx.climate_mode == "cooling":
+        return
+    reasons = ctx.blocking_reasons or []
+    if not any(r != config.DEFROST_STATUS_ENTITY_ID for r in reasons):
+        return
+    try:
+        from .trajectory_bias import get_tracker
+        from .unified_thermal_state import get_thermal_state_manager
+
+        manager = ctx.state_manager or get_thermal_state_manager()
+        tracker = get_tracker(manager)
+        tracker.mark_blocked(ctx.cycle_start_time)
+        tracker.persist()
+    except Exception:
+        logging.warning("Trajectory bias blocking mark failed", exc_info=True)
 
 
 def _safe_float(value):
@@ -1743,6 +1774,8 @@ def run_blocking_route(ctx: CycleContext) -> None:
     except Exception:
         logging.debug("Failed to write BLOCKED state to HA.", exc_info=True)
 
+    step_trajectory_bias_blocked(ctx)
+
     # Save blocking state for next cycle
     save_state(
         state_manager=ctx.state_manager,
@@ -1797,12 +1830,15 @@ def _run_active_control_steps(ctx: CycleContext) -> None:
         step_heating_obs_buffer(ctx)
 
     step_trajectory_bias_begin(ctx)
-    step_prediction(ctx)
-    step_gradual_control(ctx)
-    step_ema_smoothing(ctx)
-    step_setpoint_hold(ctx)
-    step_update_ha(ctx)
-    step_trajectory_bias_end(ctx)
+    try:
+        step_prediction(ctx)
+        step_gradual_control(ctx)
+        step_ema_smoothing(ctx)
+        step_setpoint_hold(ctx)
+        step_update_ha(ctx)
+        step_trajectory_bias_end(ctx)
+    finally:
+        _clear_trajectory_bias(ctx)
     step_log_metrics(ctx)
     step_update_ml_state_sensor(ctx)
     step_shadow_comparison(ctx)

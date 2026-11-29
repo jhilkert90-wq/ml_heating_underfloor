@@ -685,7 +685,6 @@ def build_physics_features(
     # jump: use the current reading. A measured 21.0 is a normal value.
     if history_sample_count == 0:
         indoor_history = [actual_indoor_f] * len(indoor_history)
-    hist_start = float(indoor_history[0])
     hist_10m = float(indoor_history[-1])
     hist_60m = float(indoor_history[-6])
     hist_30m = float(indoor_history[-3])

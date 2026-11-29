@@ -24,6 +24,8 @@ import sys
 from collections import Counter, defaultdict
 from statistics import mean
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 
 def load(path, since):
     rows = []
@@ -45,7 +47,6 @@ def load(path, since):
 
 
 def default_path():
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from src import config
 
     return config.TRAJECTORY_BIAS_LOG_FILE or os.path.join(
@@ -150,11 +151,38 @@ def per_day(cycles, cap):
     print(f"Zyklen mit Offset an der Kappung (±{cap} K): {cap_hit}")
 
 
+def replay_errors(fit_rows, alpha, cap, min_n):
+    """Causal errors: a prediction only sees windows resolved before it."""
+    from src.trajectory_bias import update_offset
+
+    by_resolution = sorted(fit_rows, key=lambda r: r["ts"])
+    delta, n, last_end, learned = 0.0, 0, "", 0
+    errs = []
+    for row in sorted(fit_rows, key=lambda r: r["made_ts"]):
+        while (learned < len(by_resolution)
+               and by_resolution[learned]["ts"] <= row["made_ts"]):
+            past = by_resolution[learned]
+            learned += 1
+            cooling = bool(past.get("hp_off_cooling"))
+            if not cooling and past["made_ts"] < last_end:
+                continue  # overlaps the last fitted window
+            delta, _ = update_offset(
+                delta, n, past["e_raw"], past["sens"], alpha, cap,
+                weighted=not cooling,
+            )
+            n += 1
+            if not cooling:
+                last_end = past["ts"]
+        used = delta if n >= min_n else 0.0
+        errs.append(row["e_raw"] - row["sens"] * used)
+    return errs
+
+
 def replay(resolved):
     print("\n== 4. Parameter-Replay auf den geloggten 1h-Residuen (kausal) ==")
     fit_rows = sorted(
         (r for r in resolved if r["lead_h"] == 1.0 and r["eligible"]
-         and r.get("e_raw") is not None and r.get("sens")),
+         and r.get("e_raw") is not None and r.get("sens") and r.get("made_ts")),
         key=lambda r: r["ts"],
     )
     if len(fit_rows) < 8:
@@ -166,13 +194,7 @@ def replay(resolved):
     for alpha in (0.1, 0.2, 0.3, 0.5):
         for cap in (0.75, 1.0, 1.5, 2.0):
             for min_n in (1, 3, 6):
-                delta, n, errs = 0.0, 0, []
-                for r in fit_rows:
-                    used = delta if n >= min_n else 0.0
-                    errs.append(r["e_raw"] - r["sens"] * used)  # error BEFORE learning from it
-                    meas = max(-2 * cap, min(2 * cap, r["e_raw"] / r["sens"]))
-                    n += 1
-                    delta = max(-cap, min(cap, delta + max(alpha, 1.0 / n) * (meas - delta)))
+                errs = replay_errors(fit_rows, alpha, cap, min_n)
                 mae = mean(abs(e) for e in errs)
                 if best is None or mae < best[0]:
                     best = (mae, alpha, cap, min_n)

@@ -57,3 +57,17 @@ def test_one_pv_residual_is_not_learned_once_per_cycle():
     from src.heat_source_channels import _get_min_records_for_learning
 
     assert changes <= 24 // _get_min_records_for_learning()
+
+
+def test_rounding_works_without_a_search_delta_t():
+    wrapper = get_enhanced_model_wrapper()
+    wrapper._current_features = {"inlet_temp": 25.0, "delta_t": 2.5}
+    wrapper._search_delta_t_floor = None
+    values = [
+        wrapper.predict_indoor_temp(
+            outlet_temp=outlet, outdoor_temp=5.0, current_indoor=22.3,
+            pv_power=0.0, horizon_hours=4,
+        )
+        for outlet in (27.0, 28.0)
+    ]
+    assert values[1] > values[0]
