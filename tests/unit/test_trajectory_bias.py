@@ -476,3 +476,19 @@ def test_window_with_observation_gap_is_not_used_for_fitting(tmp_path):
     gapped = [r for r in rows if r["skip_reason"] == "obs_gap"]
     assert gapped
     assert all(not r["used_in_fit"] for r in gapped)
+
+
+def test_regime_features_are_logged(tmp_path):
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / "x.jsonl"))
+    room = SyntheticRoom()
+    now = _run(tracker, room, cycles=8, outlet=28.0)
+    _run(tracker, room, cycles=10, outlet=29.0, start=now)
+    rows = _rows(tracker.log_path)
+    cyc = [r for r in rows if r["type"] == "cycle"]
+    assert cyc[0]["d_outlet_60"] is None and cyc[0]["sp_age_min"] is None
+    assert cyc[11]["d_outlet_60"] == 1.0   # step happened at cycle 8
+    assert cyc[11]["sp_age_min"] == 30.0
+    assert cyc[-1]["d_outlet_60"] == 0.0
+    res = [r for r in rows if r["type"] == "resolved" and r.get("regime")]
+    assert res and "d_outlet_60" in res[-1]["regime"]

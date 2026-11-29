@@ -74,6 +74,57 @@ def skill(resolved):
     print("Fenster:", dict(reasons))
 
 
+def _bucket(value, edges, labels):
+    if value is None:
+        return "unbekannt"
+    for edge, label in zip(edges, labels):
+        if value < edge:
+            return label
+    return labels[-1]
+
+
+def regimes(resolved, lead=1.0):
+    """Fehler (actual-raw) nach Regime: Steigung, Sollwertverschiebung, PV.
+
+    Zeigt, ob die Trajektorie dynamische Situationen systematisch falsch
+    bewertet. Alle Fenster mit Messwert zaehlen (auch setpoint_changed),
+    nur Kamin/WP-aus/ungueltig bleiben draussen.
+    """
+    rows = [
+        r for r in resolved
+        if r["lead_h"] == lead and r.get("e_raw") is not None and r.get("regime")
+        and r.get("skip_reason") in (None, "setpoint_changed", "obs_gap")
+    ]
+    print(f"\n== 5. Fehler (actual-raw) nach Regime, Vorlauf {lead:g} h, n={len(rows)} ==")
+    if not rows:
+        print("noch keine Daten mit Regime-Merkmalen")
+        return
+    groups = [
+        ("trend60 [K/h]", "trend60", (-0.05, 0.05), ("fallend <-0.05", "flach", "steigend >0.05")),
+        ("dOutlet 60min [K]", "d_outlet_60", (-0.5, 0.5), ("gesenkt", "stabil", "erhoeht")),
+        ("PV [W]", "pv_now", (100, 1000), ("~0", "mittel", "hoch")),
+        ("Alter Sollwertstufe [min]", "sp_age_min", (60, 180), ("<60", "60-180", ">180/keine")),
+    ]
+    for title, key, edges, labels in groups:
+        print(f"\n{title}")
+        print("  Klasse              n   bias(e)   MAE")
+        buckets = defaultdict(list)
+        for r in rows:
+            buckets[_bucket(r["regime"].get(key), edges, labels)].append(r["e_raw"])
+        for name in list(labels) + ["unbekannt"]:
+            es = buckets.get(name)
+            if es:
+                print(f"  {name:<18} {len(es):4d}  {mean(es):+8.3f}  {mean(abs(e) for e in es):6.3f}")
+    xs = [(r["regime"]["trend60"], r["e_raw"]) for r in rows if r["regime"].get("trend60") is not None]
+    if len(xs) >= 10:
+        mx = mean(x for x, _ in xs)
+        my = mean(y for _, y in xs)
+        sxx = sum((x - mx) ** 2 for x, _ in xs)
+        if sxx > 1e-9:
+            k = sum((x - mx) * (y - my) for x, y in xs) / sxx
+            print(f"\nLineare Naeherung e ~ {my - k*mx:+.3f} + {k:+.3f} * trend60  (k<0: Prognose ueberschwingt bei steigender Temperatur)")
+
+
 def per_day(cycles, cap):
     print("\n== 2./3. Offset und What-if-Outlet pro Tag ==")
     print("Tag         cycles  delta_used(mean/min/max)   Outlet: publ  ohne  mit  (mit-ohne)  Sättigung")
@@ -149,6 +200,7 @@ def main():
     skill(resolved)
     per_day(cycles, args.cap)
     replay(resolved)
+    regimes(resolved)
     return 0
 
 
