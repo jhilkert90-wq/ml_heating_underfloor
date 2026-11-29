@@ -467,13 +467,12 @@ class EnhancedModelWrapper:
 
             slab_kwargs: Dict[str, Any] = {}
             if horizon_hours:
+                delta_t_floor = getattr(self, "_search_delta_t_floor", None)
+                if delta_t_floor is None:
+                    delta_t_floor = features_local.get("delta_t") or 0.0
                 slab_kwargs = {
                     "inlet_temp": features_local.get("inlet_temp"),
-                    "delta_t_floor": getattr(
-                        self,
-                        "_search_delta_t_floor",
-                        features_local.get("delta_t", 0.0),
-                    ),
+                    "delta_t_floor": delta_t_floor,
                     **self._hp_start_window_kwargs(float(outlet_temp)),
                 }
 
@@ -2345,10 +2344,17 @@ class EnhancedModelWrapper:
                 if hasattr(self, "_current_features") else None
             )
             _bias_lo, _bias_hi = config.get_outlet_bounds(self._climate_mode)
-            try:
-                _bias_lo = max(_bias_lo, 23.0, float(_bias_inlet) - 1.0)
-            except (TypeError, ValueError):
+            # Same range as the production search.
+            if (
+                self._climate_mode != "cooling"
+                and target_indoor - current_indoor > 0.5
+            ):
                 _bias_lo = max(_bias_lo, 23.0)
+            try:
+                _bias_lo = max(_bias_lo, float(_bias_inlet) - 1.0)
+                _bias_hi = min(_bias_hi, float(_bias_inlet) + 5.0)
+            except (TypeError, ValueError):
+                pass
             self._bias_sim = {
                 "simulate": _simulate_bias,
                 "target": float(target_indoor),

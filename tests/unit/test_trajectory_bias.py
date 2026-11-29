@@ -134,7 +134,7 @@ def test_bias_is_learned_from_one_hour_residuals(tmp_path):
     manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
     tracker = tb.TrajectoryBiasTracker(manager)
     room = SyntheticRoom(true_bias=-1.0)
-    _run(tracker, room, cycles=30)
+    _run(tracker, room, cycles=120)
     assert tracker.delta_est == pytest.approx(-1.0, abs=0.05)
     assert tracker.n_fit >= 3
 
@@ -164,13 +164,13 @@ def test_fireplace_windows_are_not_used_for_fitting(tmp_path):
     assert tracker.delta_est == 0.0
 
 
-def test_hp_off_windows_are_learned_too(tmp_path):
+def test_hp_off_windows_are_not_learned(tmp_path):
     manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
     tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / "x.jsonl"))
     _run(tracker, SyntheticRoom(true_bias=-1.0), cycles=20, hp_on=False)
-    assert tracker.n_fit > 0
-    rows = [r for r in _rows(tracker.log_path) if r["type"] == "resolved" and r["used_in_fit"]]
-    assert rows and all(r["hp_frac"] == 0.0 for r in rows)
+    assert tracker.n_fit == 0
+    rows = [r for r in _rows(tracker.log_path) if r["type"] == "resolved"]
+    assert rows and {r["skip_reason"] for r in rows} == {"hp_off"}
 
 
 def test_setpoint_change_excludes_window(tmp_path):
@@ -220,11 +220,11 @@ def test_log_is_written_next_to_state_file_with_both_row_types(tmp_path):
     manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
     tracker = tb.TrajectoryBiasTracker(manager)
     assert tracker.log_path == str(tmp_path / tb.LOG_FILE_NAME)
-    _run(tracker, SyntheticRoom(true_bias=-1.0), cycles=30)
+    _run(tracker, SyntheticRoom(true_bias=-1.0), cycles=120)
     rows = _rows(tracker.log_path)
     cycles = [r for r in rows if r["type"] == "cycle"]
     resolved = [r for r in rows if r["type"] == "resolved"]
-    assert len(cycles) == 30 and resolved
+    assert len(cycles) == 120 and resolved
     last = cycles[-1]
     for key in ("raw", "corr", "sens", "outlet_published", "outlet_no_bias",
                 "outlet_with_bias", "delta_used", "n_fit", "horizon_h"):
@@ -516,3 +516,74 @@ def test_regular_defrost_gap_is_still_learned(tmp_path):
     rows = [r for r in _rows(tracker.log_path) if r["type"] == "resolved"]
     assert not any(r["skip_reason"] == "obs_gap" for r in rows)
     assert tracker.n_fit > 0
+
+
+def test_only_non_overlapping_windows_are_fitted(tmp_path):
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager)
+    _run(tracker, SyntheticRoom(), cycles=37)  # 6 h
+    assert tracker.n_fit == 6
+
+
+def test_low_sensitivity_residuals_get_less_weight():
+    strong, _ = tb.update_offset(0.0, 10, -0.3, 0.3, 0.3, 1.5)
+    weak, measured = tb.update_offset(0.0, 10, -0.15, 0.15, 0.3, 1.5)
+    assert measured == pytest.approx(-1.0)
+    assert weak == pytest.approx(strong / 2)
+
+
+def test_blocked_window_is_not_fitted(tmp_path):
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager)
+    room = SyntheticRoom()
+    now = _run(tracker, room, cycles=2)
+    tracker.mark_blocked(now)
+    _run(tracker, room, cycles=6, start=now + 600.0)
+    first = [r for r in _rows(tracker.log_path)
+             if r["type"] == "resolved" and r["lead_h"] == 1.0][0]
+    assert first["skip_reason"] == "blocked"
+
+
+def test_offset_is_dropped_after_a_state_reset(tmp_path):
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager)
+    now = _run(tracker, SyntheticRoom(true_bias=-1.0), cycles=40)
+    assert tracker.n_fit > 0
+    manager.operational.pop(tb.STATE_KEY)
+    tracker.begin_cycle(now, 22.0, True, False)
+    assert tracker.n_fit == 0 and tracker.delta_est == 0.0
+
+
+@pytest.mark.parametrize("reasons, marked", [
+    (["binary_sensor.defrost_x"], False), (["binary_sensor.dhw_x"], True),
+])
+def test_only_non_defrost_blocking_is_marked(
+    tmp_path, monkeypatch, reasons, marked
+):
+    from src import cycle_routes
+
+    monkeypatch.setattr(
+        config, "DEFROST_STATUS_ENTITY_ID", "binary_sensor.defrost_x"
+    )
+    ctx, _ = _hook_ctx(tmp_path)
+    ctx.blocking_reasons = reasons
+    cycle_routes.step_trajectory_bias_blocked(ctx)
+    stored = ctx.state_manager.operational.get(tb.STATE_KEY, {})
+    assert bool(stored.get("blocked")) is marked
+
+
+def test_replay_does_not_look_ahead():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).parents[2] / "scripts" / "analyze_trajectory_bias.py"
+    spec = importlib.util.spec_from_file_location("analyze_bias", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    rows = [
+        {"made_ts": f"2026-01-01T10:{m:02d}", "ts": f"2026-01-01T11:{m:02d}",
+         "e_raw": -0.3, "sens": 0.3}
+        for m in (0, 10, 20)
+    ]
+    # All were made before the first one resolved: no correction anywhere.
+    assert script.replay_errors(rows, 0.3, 1.5, 1) == [-0.3] * 3

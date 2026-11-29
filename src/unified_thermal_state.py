@@ -458,6 +458,8 @@ class ThermalStateManager:
     def set_calibrated_baseline(self, parameters: Dict[str, float],
                                calibration_cycles: int = 0) -> None:
         """Set calibrated baseline parameters from calibration process."""
+        # The learned level offset belongs to the previous parameters.
+        self.state.get("operational_state", {}).pop("trajectory_bias", None)
         baseline = self.state["baseline_parameters"]
 
         # Update thermal parameters
@@ -754,6 +756,7 @@ class ThermalStateManager:
 
     def reset_learning_state(self, keep_baseline: bool = True) -> None:
         """Reset learning state while optionally preserving baseline."""
+        self.state.get("operational_state", {}).pop("trajectory_bias", None)
         if keep_baseline:
             # Reset only learning components
             self.state["learning_state"]["cycle_count"] = 0

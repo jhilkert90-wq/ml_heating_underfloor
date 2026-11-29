@@ -60,15 +60,19 @@ PROBE_K = -0.5
 MAX_AGE_S = 4.5 * 3600.0
 # Largest gap between two observations that may still be interpolated.
 MAX_OBS_GAP_S = 45 * 60.0
-# Minimum share of a window in which the HP ran. 0.0 = HP-off periods are learned
-# too (late starts / early stops of the HP are part of the error to correct);
-# hp_frac is still logged so this can be tightened later ...
-MIN_HP_FRACTION = 0.0
+# Minimum share of a window in which the HP ran.  The simulation assumes a
+# running HP; HP-off windows would be learned as a level error.
+MIN_HP_FRACTION = 0.8
 # ... the window has no observation hole longer than this (blocking / defrost
 # cycles record no observations, so such windows are not representative) ...
 MAX_WINDOW_GAP_S = 45 * 60.0
-# ... and the published setpoints stayed this close to the one assumed.
+# ... and the published setpoints stayed this close to the one assumed (on
+# average, and no single one further away than the second limit).
 MAX_SETPOINT_DEV_K = 0.8
+MAX_SETPOINT_PEAK_DEV_K = 2.0
+# Residuals with a smaller sensitivity than this are noisier (error / sens) and
+# get a proportionally smaller weight.
+SENSITIVITY_REF = 0.3
 # Outlet step (K) between consecutive cycles that counts as a setpoint shift.
 SETPOINT_STEP_K = 0.5
 # Minimum |sensitivity| for converting a residual into an equilibrium offset.
@@ -192,6 +196,26 @@ def bisect_outlet(
     return mid, "ok"
 
 
+def update_offset(
+    delta: float,
+    n_fit: int,
+    residual_k: float,
+    sensitivity: float,
+    alpha: float,
+    cap: float,
+) -> Tuple[float, float]:
+    """
+    One estimator step.  Returns ``(new_delta, measured_delta)``.
+
+    Also used by the offline replay, so both apply the same rule.
+    """
+    measured = max(-2.0 * cap, min(2.0 * cap, residual_k / sensitivity))
+    weight = max(alpha, 1.0 / (n_fit + 1))
+    weight *= min(1.0, abs(sensitivity) / SENSITIVITY_REF)
+    new_delta = delta + weight * (measured - delta)
+    return max(-cap, min(cap, new_delta)), measured
+
+
 # ---------------------------------------------------------------------------
 # Tracker
 # ---------------------------------------------------------------------------
@@ -202,6 +226,8 @@ class TrajectoryBiasTracker:
         self.state_manager = state_manager
         self.log_path = log_path or default_log_path(state_manager)
         self.state: Dict[str, Any] = self._fresh_state()
+        # True once the unified state holds our entry.
+        self._synced = False
         self._load()
         self._dropped_log_warning = False
 
@@ -218,6 +244,8 @@ class TrajectoryBiasTracker:
             "pending": [],
             "obs": [],
             "setpoints": [],
+            "blocked": [],
+            "last_fit_end": None,
         }
 
     def _load(self) -> None:
@@ -232,7 +260,8 @@ class TrajectoryBiasTracker:
                 self.state[key] = stored[key]
         self.state["delta_eq_k"] = _num(self.state.get("delta_eq_k")) or 0.0
         self.state["n_fit"] = int(_num(self.state.get("n_fit")) or 0)
-        for key in ("pending", "obs", "setpoints"):
+        self._synced = True
+        for key in ("pending", "obs", "setpoints", "blocked"):
             if not isinstance(self.state.get(key), list):
                 self.state[key] = []
 
@@ -242,6 +271,28 @@ class TrajectoryBiasTracker:
         self.state_manager.update_operational_state(
             **{STATE_KEY: json.loads(json.dumps(self.state))}
         )
+        self._synced = True
+
+    def _drop_if_reset(self) -> None:
+        """Forget the offset after a recalibration or learning-state reset."""
+        if not self._synced:
+            return
+        try:
+            stored = self.state_manager.get_operational_state()
+        except Exception:
+            return
+        if STATE_KEY not in stored:
+            logging.info("Trajectory bias: model state was reset, starting over")
+            self.state = self._fresh_state()
+            self._synced = False
+
+    def mark_blocked(self, now: float) -> None:
+        """Note that DHW / disinfection / boost interrupted heating."""
+        self._drop_if_reset()
+        cutoff = now - MAX_AGE_S
+        self.state["blocked"] = [
+            t for t in self.state["blocked"] if t >= cutoff
+        ] + [float(now)]
 
     # -- parameters -------------------------------------------------------
     @property
@@ -298,6 +349,7 @@ class TrajectoryBiasTracker:
         Sets ``model.eq_bias_k`` (0 unless mode == apply) and returns a summary.
         """
         mode = str(config.TRAJECTORY_BIAS_MODE)
+        self._drop_if_reset()
         indoor_f = _num(indoor)
         # Clock stepped backwards (NTP / restore): entries from the "future"
         # could never resolve and would break the time-ordered interpolation.
@@ -305,6 +357,9 @@ class TrajectoryBiasTracker:
         self.state["obs"] = [o for o in self.state["obs"] if o[0] <= future]
         self.state["setpoints"] = [s for s in self.state["setpoints"] if s[0] <= future]
         self.state["pending"] = [p for p in self.state["pending"] if p.get("ts", 0.0) <= future]
+        self.state["blocked"] = [t for t in self.state["blocked"] if t <= future]
+        if (self.state["last_fit_end"] or 0.0) > future:
+            self.state["last_fit_end"] = None
         last_ts = self.state["obs"][-1][0] if self.state["obs"] else None
         if indoor_f is not None and (last_ts is None or now > last_ts):
             self.state["obs"].append(
@@ -349,6 +404,8 @@ class TrajectoryBiasTracker:
         times = sorted([t0, t1] + [o[0] for o in window])
         max_gap = max((b - a for a, b in zip(times, times[1:])), default=0.0)
         return {
+            "blocked": any(t0 <= t <= t1 for t in self.state["blocked"]),
+            "setpoint_peak": max(devs, default=0.0),
             "hp_frac": hp_frac,
             "fireplace": fireplace,
             "setpoint_dev": dev,
@@ -388,11 +445,16 @@ class TrajectoryBiasTracker:
                     skip = "no_raw"
                 elif stats["fireplace"]:
                     skip = "fireplace"
+                elif stats["blocked"]:
+                    skip = "blocked"
                 elif stats["max_gap_s"] > MAX_WINDOW_GAP_S:
                     skip = "obs_gap"
                 elif stats["hp_frac"] < MIN_HP_FRACTION:
                     skip = "hp_off"
-                elif stats["setpoint_dev"] > MAX_SETPOINT_DEV_K:
+                elif (
+                    stats["setpoint_dev"] > MAX_SETPOINT_DEV_K
+                    or stats["setpoint_peak"] > MAX_SETPOINT_PEAK_DEV_K
+                ):
                     skip = "setpoint_changed"
                 delta_before = self.delta_est
                 delta_meas = None
@@ -400,18 +462,16 @@ class TrajectoryBiasTracker:
                 if skip is None and lead_key == fit_lead:
                     if sens is None or abs(sens) < MIN_SENSITIVITY:
                         skip = "low_sensitivity"
-                    else:
-                        delta_meas = max(
-                            -2.0 * cap, min(2.0 * cap, (actual - raw) / sens)
+                    # Overlapping windows share most of their data: only a
+                    # window starting after the last fitted one is learned.
+                    elif pend["ts"] >= (self.state["last_fit_end"] or 0.0) - 1.0:
+                        self.state["delta_eq_k"], delta_meas = update_offset(
+                            delta_before, self.n_fit, actual - raw, sens,
+                            alpha, cap,
                         )
-                        n_new = self.n_fit + 1
-                        alpha_eff = max(alpha, 1.0 / n_new)
-                        self.state["delta_eq_k"] = max(
-                            -cap,
-                            min(cap, delta_before + alpha_eff * (delta_meas - delta_before)),
-                        )
-                        self.state["n_fit"] = n_new
+                        self.state["n_fit"] = self.n_fit + 1
                         self.state["last_valid_ts"] = now
+                        self.state["last_fit_end"] = due
                         used_in_fit = True
                 self._log_resolved(
                     pend, lead_key, actual, skip, delta_meas, used_in_fit,
