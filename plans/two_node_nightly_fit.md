@@ -1,9 +1,10 @@
 # Plan: Nächtlicher Fit des Zwei-Knoten-Modells aus HA-Sensoren (Phase 6 vorgezogen)
 
 ## TL;DR
-Jede Nacht holt das Add-on den Verlauf der benötigten HA-Sensoren des Vortags, rechnet ihn mit
+Jede Nacht holt das Add-on den Verlauf der benötigten HA-Sensoren **seit dem letzten Lauf** (normalerweise nur der Vortag), rechnet ihn mit
 denselben Regeln wie `scripts/fit_two_node_from_csv.py` auf ein 10-min-Raster und hängt ihn an
-einen eigenen Datenspeicher (rollierend, z. B. 60 Tage) an. Danach fittet es P3b neu, prüft den
+einen eigenen, persistenten Datenspeicher (rollierend, 60 Tage) an. Bereits gerasterte Tage werden
+nie erneut aus HA geholt, sondern aus dem Speicher wiederverwendet. Danach fittet es P3b neu, prüft den
 Fit gegen zurückgehaltene Tage und gegen Plausibilitätsgrenzen und übernimmt ihn nur, wenn er
 besser ist. Der gefittete Parametersatz („auto“) läuft **parallel** zum festen Satz („config“)
 im Shadow mit: eigener Beobachter, eigene Vorhersagen, eigener Regler C, eigenes Log.
@@ -20,7 +21,7 @@ Umgeschaltet wird erst nach Auswertung (`two_node_params_source: config | auto`)
 
 ## Datenfluss
 ```
-03:15 Uhr (einmal pro Nacht, nicht 02–03 Uhr wegen Zeitumstellung)
+03:15 Uhr (einmal pro Nacht; Begründung siehe „Startzeit“)
  ├─ 1. Ingest: HA-Verlauf [letzter gespeicherter Zeitpunkt − 1 h, jetzt − 10 min]
  │     Entities: indoor_temp, outdoor_temp, outlet_temp, inlet_temp, thermal_power,
  │               pv_power, dhw_status, defrost_status, fireplace_status, sun_protection, flow_rate
@@ -29,12 +30,14 @@ Umgeschaltet wird erst nach Auswertung (`two_node_params_source: config | auto`)
  │     Regeln wie CSV-Skript: Warmwasser → Estrichwärme 0, Abtauung negativ, Heizen = Spreizung ≥ 1 K
  │     und kein WW, Lücken > 30 min → ungültig, Nachtstunden ohne PV-Wert → 0
  ├─ 3. Speicher: /config/ml_heating/two_node_data/grid.csv.gz (Upsert per Zeitstempel,
- │     ältere Zeilen als `two_node_fit_window_days` + 7 Tage werden gelöscht)
+ │     ältere Zeilen als `two_node_fit_window_days` + 7 Tage werden gelöscht; Metadaten: letzter Zeitstempel,
+ │     Datenregel-Version → bei geänderter Regel wird neu aus HA aufgebaut)
  ├─ 4. Fit (Unterprozess, nice, Timeout 10 min):
  │     Training = Fenster ohne die letzten 4 Tage, Validierung = letzte 4 Tage
  │     Zielfunktion wie CSV-Skript (Vorhersagefehler 1/2/3/4/6/8 h) + Regularisierung zum
  │     aktuell aktiven Auto-Satz (verhindert Springen bei wenig Anregung)
  │     Kamin-Term separat auf Kamin-Fenstern
+ │     Warmstart mit dem zuletzt angenommenen Auto-Satz (schneller, stabiler)
  ├─ 5. Prüfung (alle müssen erfüllt sein, sonst „abgelehnt“ mit Grund):
  │     - genug Daten: ≥ 10 Tage, ≥ 200 saubere Fenster
  │     - Validierungs-MAE nach 4 h nicht schlechter als der bisherige Auto-Satz (Toleranz 2 %)
@@ -56,7 +59,8 @@ Umgeschaltet wird erst nach Auswertung (`two_node_params_source: config | auto`)
   verarbeitet werden.
 - Unterschiede HA ↔ CSV festhalten: RT kommt direkt aus `sensor.rt_mittel` (statt aus den
   Einzelräumen); Warmwasser aus `binary_sensor.warmwassermodus` (statt `Pth_WW > 0`); Kamin aus
-  `fireplace_status_entity` (statt `BT53 > 30`, siehe offene Frage 2).
+  `fireplace_status_entity` (`binary_sensor.kamin_an`, schaltet bei BT53 ≥ 55 °C).
+  Das CSV-Seeding nutzt dafür ebenfalls BT53 > 55 °C, damit beide Quellen gleich zählen.
 
 ### B – Nächtlicher Ingest aus HA
 **Risiko: mittel (Datenmenge, HA-Last)**
@@ -113,7 +117,7 @@ Umgeschaltet wird erst nach Auswertung (`two_node_params_source: config | auto`)
 |---|---|---|
 | `two_node_fit_enabled` | true (wenn `two_node_mode: shadow`) | nächtlicher Ingest + Fit |
 | `two_node_fit_time` | "03:15" | Startzeit (Ortszeit) |
-| `two_node_fit_window_days` | 45 | rollierendes Fit-Fenster |
+| `two_node_fit_window_days` | 60 | rollierendes Fit-Fenster |
 | `two_node_fit_validation_days` | 4 | zurückgehaltene Tage |
 | `two_node_fit_max_step` | 0.15 | max. relative Änderung je Parameter und Nacht |
 | `two_node_params_source` | config | welcher Satz die Sensoren füllt |
@@ -134,9 +138,22 @@ Umgeschaltet wird erst nach Auswertung (`two_node_params_source: config | auto`)
   Fenster passt sich an, die Schrittbegrenzung verhindert Sprünge.
 - **Sensor-Umbenennungen** in HA → Ingest meldet fehlende Entities, Fit wird ausgesetzt.
 
+## Startzeit 03:15
+- nach Mitternacht: der Vortag ist vollständig im HA-Recorder
+- außerhalb 02:00–03:00: an den Tagen der Zeitumstellung gibt es diese Stunde doppelt bzw. gar nicht
+- nachts ist die Last auf dem HA-Host gering, Warmwasser und PV-Spitzen sind vorbei
+- das Ergebnis steht vor dem morgendlichen Heizen bereit
+
+## Kamin (geklärt, 30.11.)
+`binary_sensor.kamin_an` = BT53 ≥ 55 °C. Neu gefittet mit dieser Schwelle (CSV 1.10.–30.11.):
+Kaminwärme **5,05 kW** solange an (statt 1,18 kW bei BT53 > 30), ≈ 15 kWh pro Kaminabend.
+Fehler in Kamin-Fenstern nach 4 h 0,097 statt 0,146 K. Ein zusätzlicher Abklingterm nach dem
+Abschalten (τ 1–4 h) brachte keine Verbesserung. Die übrigen Parameter verschieben sich mit
+(q0 wird leicht negativ, gpv ≈ 1,0) – ein Hinweis auf begrenzte Identifizierbarkeit, den der
+nächtliche Fit mit Regularisierung und Schrittbegrenzung abfängt.
+
 ## Offene Fragen
 1. ~~Recorder-Aufbewahrung~~ – geklärt: HA-Verlauf ab 14.11.2026, Aufbewahrung jetzt 10 Jahre.
-2. Ist `binary_sensor.kamin_an` gleichbedeutend mit „BT53 > 30 °C“? Der Kamin-Faktor (1,18 kW)
-   wurde mit BT53 > 30 gefittet; falls `kamin_an` anders schaltet, besser die BT53-Entity nutzen.
-3. Startzeit 03:15 in Ordnung?
-4. Fit-Fenster 45 Tage (oder 60)?
+2. ~~Kamin-Schwelle~~ – geklärt: `kamin_an` bei BT53 ≥ 55 °C, neu gefittet (s. o.).
+3. ~~Startzeit~~ – 03:15 bestätigt.
+4. ~~Fit-Fenster~~ – 60 Tage.
