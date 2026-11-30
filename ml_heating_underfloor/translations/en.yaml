@@ -841,6 +841,24 @@ configuration:
   two_node_cascade_slab_hours:
     name: '[Two-Node] Cascade screed time (h)'
     description: 'Time in which the inner loop moves the screed to its target (C).'
+  two_node_fit_enabled:
+    name: '[Two-Node] Nightly fit'
+    description: 'With two_node_mode shadow: fetch the HA history of the previous day every night, add it to the own data store (two_node_data next to the unified state file) and refit the model. Accepted parameters run in parallel as the "auto" set. Default: true.'
+  two_node_fit_time:
+    name: '[Two-Node] Fit start time'
+    description: 'Local start time HH:MM of the nightly fit (avoid 02:00-03:00 because of daylight saving changes). Default: 03:15.'
+  two_node_fit_window_days:
+    name: '[Two-Node] Fit window (days)'
+    description: 'Rolling window of data used for the fit. Default: 60.'
+  two_node_fit_validation_days:
+    name: '[Two-Node] Validation days'
+    description: 'Newest days held out to check a new fit before it is accepted. Default: 4.'
+  two_node_fit_max_step:
+    name: '[Two-Node] Max. change per night'
+    description: 'Largest relative change of a parameter per accepted fit; larger changes are applied partially. Default: 0.15.'
+  two_node_params_source:
+    name: '[Two-Node] Parameter set for sensors'
+    description: 'config = the two_node_* options fill the two-node sensors, auto = the nightly fitted set. Both always run in parallel and are logged. Default: config.'
   sun_protection_entity:
     name: 'Sun Protection Entity'
     description: 'Optional binary sensor that is on while the sun protection (blinds) is active. Used by the two-node model.'

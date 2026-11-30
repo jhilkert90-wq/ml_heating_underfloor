@@ -715,6 +715,17 @@ TWO_NODE_CASCADE_KP: float = float(os.getenv("TWO_NODE_CASCADE_KP", "2.0"))
 TWO_NODE_CASCADE_TI_HOURS: float = float(os.getenv("TWO_NODE_CASCADE_TI_HOURS", "0.0"))
 TWO_NODE_CASCADE_SLAB_HOURS: float = float(os.getenv("TWO_NODE_CASCADE_SLAB_HOURS", "2.5"))
 SUN_PROTECTION_ENTITY_ID: str = os.getenv("SUN_PROTECTION_ENTITY_ID", "")
+# --- Two-node nightly fit (src/two_node_fit.py) ---
+TWO_NODE_FIT_ENABLED: bool = os.getenv("TWO_NODE_FIT_ENABLED", "true").lower() == "true"
+TWO_NODE_FIT_TIME: str = os.getenv("TWO_NODE_FIT_TIME", "03:15")
+TWO_NODE_FIT_WINDOW_DAYS: int = int(os.getenv("TWO_NODE_FIT_WINDOW_DAYS", "60"))
+TWO_NODE_FIT_VALIDATION_DAYS: int = int(os.getenv("TWO_NODE_FIT_VALIDATION_DAYS", "4"))
+TWO_NODE_FIT_MAX_STEP: float = float(os.getenv("TWO_NODE_FIT_MAX_STEP", "0.15"))
+TWO_NODE_PARAMS_SOURCE: str = os.getenv("TWO_NODE_PARAMS_SOURCE", "config")
+if TWO_NODE_PARAMS_SOURCE not in ("config", "auto"):
+    TWO_NODE_PARAMS_SOURCE = "config"
+# Empty = "two_node_data" next to the unified state file.
+TWO_NODE_DATA_DIR: str = os.getenv("TWO_NODE_DATA_DIR", "")
 TWO_NODE_LOG_MAX_MB: float = float(os.getenv("TWO_NODE_LOG_MAX_MB", "20"))
 SMART_ROUNDING_ENABLED: bool = (
     os.getenv("SMART_ROUNDING_ENABLED", "true").lower() == "true"

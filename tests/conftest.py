@@ -59,3 +59,16 @@ def cleanup_influx_service():
     yield
     from src.influx_service import reset_influx_service
     reset_influx_service()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_two_node_fit(monkeypatch, tmp_path):
+    """Never start the nightly two-node fit subprocess from tests.
+
+    Tests that exercise the scheduler enable it explicitly; its data folder is
+    always a temporary directory.
+    """
+    from src import config
+
+    monkeypatch.setattr(config, "TWO_NODE_FIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(config, "TWO_NODE_DATA_DIR", str(tmp_path / "two_node_data"), raising=False)

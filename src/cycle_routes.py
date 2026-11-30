@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import time
 from datetime import datetime, timezone
 
@@ -757,6 +758,7 @@ TWO_NODE_SENSORS = {
     "b": "sensor.ml_heating_two_node_outlet_long_horizon",
     "c": "sensor.ml_heating_two_node_outlet_cascade",
     "mae": "sensor.ml_heating_two_node_mae",
+    "fit": "sensor.ml_heating_two_node_fit",
 }
 
 
@@ -770,48 +772,114 @@ def _publish_two_node(ctx: CycleContext, key: str, value, attrs: dict) -> None:
     ctx.ha_client.set_state(entity, float(value), attributes, round_digits=None)
 
 
-def _two_node_runtime(ctx: CycleContext):
+def _two_node_runtime(ctx: CycleContext, variant: str = "config"):
     from .two_node_shadow import get_runtime
     from .unified_thermal_state import get_thermal_state_manager
 
-    return get_runtime(ctx.state_manager or get_thermal_state_manager())
+    return get_runtime(ctx.state_manager or get_thermal_state_manager(), variant)
+
+
+def _publish_two_node_fit(ctx: CycleContext) -> None:
+    """Status of the nightly fit (state: validation MAE after 4 h of the auto set)."""
+    from . import two_node_fit
+
+    status = two_node_fit.status()
+    if not status:
+        return
+    fit = status.get("fit") or {}
+    auto = two_node_fit._read_json(
+        os.path.join(two_node_fit.data_dir(), two_node_fit.PARAMS_FILE)
+    ) or {}
+    value = auto.get("val_mae_4h")
+    if value is None:
+        value = (fit.get("val_mae_new") or {}).get("4h", 0.0)
+    _publish_two_node(ctx, "fit", value, {
+        "last_run": status.get("finished_at"),
+        "last_status": fit.get("status"),
+        "last_reasons": fit.get("reasons"),
+        "store_rows": status.get("store_rows"),
+        "store_from": status.get("store_from"),
+        "store_to": status.get("store_to"),
+        "ingest": (status.get("ingest") or {}).get("status"),
+        "auto_params": auto.get("params"),
+        "auto_accepted_at": auto.get("accepted_at"),
+        "auto_val_mae_4h_previous": auto.get("val_mae_4h_previous"),
+        "last_clipped": fit.get("clipped"),
+        "last_fixed": fit.get("fixed"),
+        "duration_s": status.get("duration_s"),
+    })
 
 
 def step_two_node_observe(ctx: CycleContext) -> None:
-    """Two-node shadow: update the screed observer (every route, every cycle).
+    """Two-node shadow: update the screed observers (every route, every cycle).
 
-    Reads its inputs straight from Home Assistant, so blocking and grace cycles
-    (no features) keep the observer and the resolution of due predictions
-    continuous.  Never changes control.
+    Runs the parameter sets "config" and (once fitted) "auto" in parallel.
+    Inputs are read straight from Home Assistant, so blocking and grace cycles
+    keep the observers continuous; the heat into the floor is the mean over the
+    interval since the last update (HA history).  Also starts the nightly fit
+    when due.  Never changes control.
     """
+    from . import two_node_fit
     from . import two_node_shadow as tns
 
     if not tns.enabled(ctx.climate_mode):
         return
     try:
-        runtime = _two_node_runtime(ctx)
+        two_node_fit.maybe_start()
+    except Exception:
+        logging.warning("Two-node nightly fit scheduler failed", exc_info=True)
+    try:
+        now = ctx.cycle_start_time
         m = tns.read_measurement(ctx.ha_client, ctx.all_states)
         ctx.two_node_measurement = m
-        p = tns.params_from_config(m.flow_lpm)
-        info = runtime.observe(ctx.cycle_start_time, m, p)
-        runtime.resolve(ctx.cycle_start_time)
-        runtime.persist()
+        variants = tns.active_variants(m.flow_lpm)
+        pub = tns.published_variant(variants)
+        power_cache: dict = {}
+        infos, runtimes = {}, {}
+        for variant, p in variants.items():
+            runtime = _two_node_runtime(ctx, variant)
+            last_t = runtime.state.get("t")
+            interval_power = None
+            if last_t is not None:
+                key = round(float(last_t), 1)
+                if key not in power_cache:
+                    power_cache[key] = tns.interval_mean_power(ctx.ha_client, float(last_t), now)
+                interval_power = power_cache[key]
+            infos[variant] = runtime.observe(now, m, p, interval_power)
+            runtime.resolve(now)
+            runtime.persist()
+            runtimes[variant] = runtime
+        runtime, info = runtimes[pub], infos[pub]
         x = runtime.state.get("x")
         if x is not None:
-            acc = runtime.accuracy()
-            _publish_two_node(ctx, "slab", round(x[1], 2), {
+            attrs = {
+                "variant": pub,
                 "room_estimate": round(x[0], 3),
                 "disturbance_kw": round(x[2], 4),
                 "screed_measured": info.get("screed_measured"),
                 "observer_status": info.get("status"),
+                "heat_into_floor_interval_kw": info.get("power_kw"),
+                "heat_source": info.get("power_source"),
                 "return_temp": m.inlet,
-                "heat_into_floor_kw": m.power_kw,
+                "heat_into_floor_now_kw": m.power_kw,
                 "dhw": m.dhw,
                 "mode": "shadow",
-            })
+            }
+            for other, rt in runtimes.items():
+                ox = rt.state.get("x")
+                if other != pub and ox is not None:
+                    attrs[f"{other}_screed"] = round(ox[1], 2)
+                    attrs[f"{other}_disturbance_kw"] = round(ox[2], 4)
+            _publish_two_node(ctx, "slab", round(x[1], 2), attrs)
+            acc = runtime.accuracy()
             if acc.get("mae_p3b_4h") is not None:
+                for other, rt in runtimes.items():
+                    if other != pub:
+                        acc.update({f"{other}_{k}": v for k, v in rt.accuracy().items()})
+                acc["variant"] = pub
                 _publish_two_node(ctx, "mae", acc["mae_p3b_4h"], acc)
-        logging.debug("Two-node observer: %s state=%s", info, x)
+        _publish_two_node_fit(ctx)
+        logging.debug("Two-node observers: %s", infos)
     except Exception:
         logging.warning("Two-node observer step failed", exc_info=True)
 
@@ -823,11 +891,9 @@ def step_two_node_shadow(ctx: CycleContext) -> None:
     if not tns.enabled(ctx.climate_mode) or ctx.climate_mode != "heating":
         return
     try:
-        runtime = _two_node_runtime(ctx)
         m = ctx.two_node_measurement or tns.read_measurement(
             ctx.ha_client, ctx.all_states
         )
-        p = tns.params_from_config(m.flow_lpm)
         published = (
             ctx.applied_outlet_temp
             if ctx.applied_outlet_temp is not None else ctx.final_temp
@@ -844,36 +910,55 @@ def step_two_node_shadow(ctx: CycleContext) -> None:
 
                 used = get_tracker(ctx.state_manager).delta_used()
             legacy_sim = lambda o, _s=bias_sim["simulate"], _b=used: _s(o, _b)  # noqa: E731
-        row = runtime.plan(
-            ctx.cycle_start_time, m, p, ctx.features_dict or {},
-            _safe_float(published), _safe_float(target), legacy_sim,
-            config.get_outlet_bounds("heating"),
-        )
-        runtime.persist()
-        if row.get("type") != "cycle":
+        variants = tns.active_variants(m.flow_lpm)
+        pub = tns.published_variant(variants)
+        rows = {}
+        for variant, p in variants.items():
+            runtime = _two_node_runtime(ctx, variant)
+            row = runtime.plan(
+                ctx.cycle_start_time, m, p, ctx.features_dict or {},
+                _safe_float(published), _safe_float(target), legacy_sim,
+                config.get_outlet_bounds("heating"),
+            )
+            runtime.persist()
+            if row.get("type") == "cycle":
+                rows[variant] = row
+        if pub not in rows:
             return
+        row = rows[pub]
         a, b, c = row.get("A") or {}, row["B"], row["C"]
         pred4 = (a.get("pred") or {}).get("4") or {}
+        others = {}
+        for other, orow in rows.items():
+            if other != pub:
+                opred = ((orow.get("A") or {}).get("pred") or {}).get("4") or {}
+                others.update({f"{other}_rt_4h": opred.get("p3b"),
+                               f"{other}_b_outlet": orow["B"]["outlet"],
+                               f"{other}_c_outlet": orow["C"]["outlet"]})
         _publish_two_node(ctx, "pred", pred4.get("p3b"), {
-            "outlet": a.get("outlet"), "target": row["target"],
+            "variant": pub, "outlet": a.get("outlet"), "target": row["target"],
             "legacy_4h": pred4.get("legacy"),
             "predictions": a.get("pred"), "min": a.get("min"), "max": a.get("max"),
-            "horizon_end": a.get("end"), "horizon_h": row["horizon_h"],
+            "horizon_end": a.get("end"), "horizon_h": row["horizon_h"], **others,
         })
         _publish_two_node(ctx, "b", b["outlet"], {
-            "comfort_cost_k2h": b["cost"], "rt_4h": b["rt_4h"], "min": b["min"],
-            "max": b["max"], "horizon_end": b["end"], "published_outlet": a.get("outlet"),
+            "variant": pub, "comfort_cost_k2h": b["cost"], "rt_4h": b["rt_4h"],
+            "min": b["min"], "max": b["max"], "horizon_end": b["end"],
+            "published_outlet": a.get("outlet"), **others,
         })
         _publish_two_node(ctx, "c", c["outlet"], {
             k: v for k, v in c.items() if k != "outlet"
-        } | {"published_outlet": a.get("outlet")})
-        logging.info(
-            "🧱 Two-node shadow: published %s°C → P3b RT+4h %s (legacy %s) | "
-            "B %.1f°C | C %.1f°C (screed %.2f→%.2f, %s kW)",
-            a.get("outlet"), pred4.get("p3b"), pred4.get("legacy"),
-            b["outlet"], c["outlet"], row["state"]["screed"], c["slab_target"],
-            c["power_kw"],
-        )
+        } | {"variant": pub, "published_outlet": a.get("outlet"), **others})
+        for variant, vrow in rows.items():
+            va, vb, vc = vrow.get("A") or {}, vrow["B"], vrow["C"]
+            vpred = ((va.get("pred") or {}).get("4") or {})
+            logging.info(
+                "🧱 Two-node shadow [%s]: published %s°C → P3b RT+4h %s (legacy %s) | "
+                "B %.1f°C | C %.1f°C (screed %.2f→%.2f, %s kW)",
+                variant, va.get("outlet"), vpred.get("p3b"), vpred.get("legacy"),
+                vb["outlet"], vc["outlet"], vrow["state"]["screed"], vc["slab_target"],
+                vc["power_kw"],
+            )
     except Exception:
         logging.warning("Two-node shadow step failed", exc_info=True)
 

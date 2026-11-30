@@ -1,5 +1,5 @@
 name: "ML Heating Underfloor"
-version: "0.3.25"
+version: "0.3.26"
 slug: "ml_heating_underfloor"
 image: "ghcr.io/jhilkert90-wq/ml_heating_underfloor-{arch}"
 description: "Physics-based machine learning heating control optimized for underfloor heating systems with slow thermal response"
@@ -475,6 +475,12 @@ options:
   two_node_cascade_kp: 2.0
   two_node_cascade_ti_hours: 0.0
   two_node_cascade_slab_hours: 2.5
+  two_node_fit_enabled: true
+  two_node_fit_time: "03:15"
+  two_node_fit_window_days: 60
+  two_node_fit_validation_days: 4
+  two_node_fit_max_step: 0.15
+  two_node_params_source: "config"
   sun_protection_entity: ""
 
   # === Shadow Mode Configuration ===
@@ -1172,6 +1178,12 @@ schema:
   two_node_cascade_kp: "float(0.0,20.0)?"
   two_node_cascade_ti_hours: "float(0.0,200.0)?"
   two_node_cascade_slab_hours: "float(0.5,12.0)?"
+  two_node_fit_enabled: "bool?"
+  two_node_fit_time: "str?"
+  two_node_fit_window_days: "int(14,365)?"
+  two_node_fit_validation_days: "int(1,14)?"
+  two_node_fit_max_step: "float(0.01,1.0)?"
+  two_node_params_source: "list(config|auto)?"
   sun_protection_entity: "str?"
   # Shadow Mode
   shadow_mode: "bool"
