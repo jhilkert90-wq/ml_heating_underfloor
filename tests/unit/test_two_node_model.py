@@ -20,9 +20,9 @@ def test_steady_state_holds_target():
 def test_heating_curve_matches_identification():
     # Values reported in plans/p3b_two_node_model.md (RT 22.3 °C, 13.2 l/min)
     curve = {ta: tn.steady_state(P, 22.3, ta, P.q0)["outlet"] for ta in (-10, 0, 10)}
-    assert curve[-10] == pytest.approx(31.4, abs=0.1)
+    assert curve[-10] == pytest.approx(31.2, abs=0.1)
     assert curve[0] == pytest.approx(28.4, abs=0.1)
-    assert curve[10] == pytest.approx(25.4, abs=0.1)
+    assert curve[10] == pytest.approx(25.5, abs=0.1)
 
 
 def test_step_response_is_slow():

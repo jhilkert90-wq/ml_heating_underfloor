@@ -423,31 +423,31 @@ def convert_addon_to_env(config):
             config.get('two_node_mode', 'off')
         ),
         'TWO_NODE_CR': str(
-            config.get('two_node_cr', 24.497)
+            config.get('two_node_cr', 24.4607)
         ),
         'TWO_NODE_CS': str(
-            config.get('two_node_cs', 4.666)
+            config.get('two_node_cs', 4.2857)
         ),
         'TWO_NODE_R': str(
-            config.get('two_node_r', 1.058)
+            config.get('two_node_r', 1.1068)
         ),
         'TWO_NODE_U': str(
-            config.get('two_node_u', 0.139)
+            config.get('two_node_u', 0.1307)
         ),
         'TWO_NODE_GPV': str(
-            config.get('two_node_gpv', 0.823)
+            config.get('two_node_gpv', 0.7783)
         ),
         'TWO_NODE_BL': str(
-            config.get('two_node_bl', 0.418)
+            config.get('two_node_bl', 0.3819)
         ),
         'TWO_NODE_GFP': str(
-            config.get('two_node_gfp', 1.2)
+            config.get('two_node_gfp', 1.1828)
         ),
         'TWO_NODE_Q0': str(
-            config.get('two_node_q0', 0.246)
+            config.get('two_node_q0', 0.1521)
         ),
         'TWO_NODE_S0': str(
-            config.get('two_node_s0', 0.534)
+            config.get('two_node_s0', 0.4722)
         ),
         'TWO_NODE_ETA': str(
             config.get('two_node_eta', 1.0)

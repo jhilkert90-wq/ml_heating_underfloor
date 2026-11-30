@@ -455,15 +455,15 @@ options:
   trajectory_bias_fit_spacing_h: 0.5
   # Two-node room + screed model (P3b): off | shadow (log + sensors only).
   two_node_mode: "off"
-  two_node_cr: 24.497
-  two_node_cs: 4.666
-  two_node_r: 1.058
-  two_node_u: 0.139
-  two_node_gpv: 0.823
-  two_node_bl: 0.418
-  two_node_gfp: 1.2
-  two_node_q0: 0.246
-  two_node_s0: 0.534
+  two_node_cr: 24.4607
+  two_node_cs: 4.2857
+  two_node_r: 1.1068
+  two_node_u: 0.1307
+  two_node_gpv: 0.7783
+  two_node_bl: 0.3819
+  two_node_gfp: 1.1828
+  two_node_q0: 0.1521
+  two_node_s0: 0.4722
   two_node_eta: 1.0
   two_node_flow_lpm: 13.2
   two_node_horizon_hours: 12

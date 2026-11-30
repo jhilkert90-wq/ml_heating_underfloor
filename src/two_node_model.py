@@ -16,7 +16,8 @@ circulates the return temperature is ``Ts - s0``.
 The model was identified on 1 Oct - 30 Nov 2026 data (fit on October to
 10 Nov, validated 10-30 Nov).  It is about seven times slower than the legacy
 trajectory model and matches the measured response: +2 K supply raises the
-room by +0.2 K only after ~8 h.
+room by +0.2 K only after ~8 h.  Defaults = output of
+scripts/fit_two_node_from_csv.py on that data.
 
 Everything here is pure (no Home Assistant / config access in the maths) and
 works with scalars and numpy arrays (time on the last axis), so the CSV fit
@@ -39,15 +40,15 @@ _KW_PER_LPM_K = 4.186 / 60.0
 class TwoNodeParams:
     """Physical parameters of the two-node model."""
 
-    cr: float = 24.497      # room / building capacity [kWh/K]
-    cs: float = 4.666       # screed capacity [kWh/K]
-    r: float = 1.058        # screed -> room resistance [K/kW]
-    u: float = 0.139        # heat loss to outside [kW/K]
-    gpv: float = 0.823      # room heat per kW PV [kW/kW]
-    bl: float = 0.418       # share of PV heat removed by sun protection
-    gfp: float = 1.20       # fireplace heat into the room [kW]
-    q0: float = 0.246       # internal gains [kW]
-    s0: float = 0.534       # screed minus return temperature [K]
+    cr: float = 24.4607      # room / building capacity [kWh/K]
+    cs: float = 4.2857       # screed capacity [kWh/K]
+    r: float = 1.1068        # screed -> room resistance [K/kW]
+    u: float = 0.1307        # heat loss to outside [kW/K]
+    gpv: float = 0.7783      # room heat per kW PV [kW/kW]
+    bl: float = 0.3819       # share of PV heat removed by sun protection
+    gfp: float = 1.1828       # fireplace heat into the room [kW]
+    q0: float = 0.1521       # internal gains [kW]
+    s0: float = 0.4722       # screed minus return temperature [K]
     eta: float = 1.0        # loop effectiveness (Kw = eta * m_cp)
     flow_lpm: float = 13.2  # heating circuit flow [l/min]
     p_max: float = 8.0      # maximum heat pump output [kW]
