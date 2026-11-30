@@ -266,13 +266,24 @@ def _parse_cycle(text: str) -> ReplayCycle:
     )
 
 
+class ProfileMismatch(ValueError):
+    """The logged search settings differ from OFFLINE_PROFILE."""
+
+
+# Exit code of ``--append-block`` when the live log uses another search
+# profile; the live exporter then stops for the rest of the process.
+PROFILE_MISMATCH_EXIT = 3
+
+
 def parse_log(text: str) -> tuple[list[ReplayCycle], list[str]]:
     signatures = set(re.findall(
         r"Binary search features: .*?horizon=([\d.]+)h, objective=(\w+), early_steps=(\d+)",
         text,
     ))
     if signatures and signatures != {("4.0", "early_comfort_plus_horizon", "3")}:
-        raise ValueError(f"Log does not match the offline search profile: {signatures}")
+        raise ProfileMismatch(
+            f"Log does not match the offline search profile: {signatures}"
+        )
     starts = list(re.finditer(r"^.* - DEBUG - [^\n]*CYCLE \d+ START:[^\n]*$", text, re.M))
     cycles = []
     excluded = []
@@ -658,10 +669,14 @@ def main() -> None:
         level=logging.INFO, handlers=[file_handler, console], force=True,
     )
     if args.append_block:
-        written = append_live_block(
-            sys.stdin.read(), args.output,
-            comfort_band=args.comfort_band, max_rows=args.max_rows,
-        )
+        try:
+            written = append_live_block(
+                sys.stdin.read(), args.output,
+                comfort_band=args.comfort_band, max_rows=args.max_rows,
+            )
+        except ProfileMismatch as error:
+            print(str(error), file=sys.stderr)
+            sys.exit(PROFILE_MISMATCH_EXIT)
         logging.info("Live update: %d scenario rows upserted", written)
         return
 

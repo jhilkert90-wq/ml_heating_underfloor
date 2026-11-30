@@ -453,6 +453,9 @@ options:
   # Minimum time between two fitted 1 h windows in hours (1.0 = no overlap,
   # one fit per hour; 0.5 = two fits per hour, faster adaptation).
   trajectory_bias_fit_spacing_h: 0.5
+  # Offline replay of every cycle against a fixed comparison profile
+  # (developer tool, writes trajectory comparison files next to the state file).
+  trajectory_comparison_export: true
   # Two-node room + screed model (P3b): off | shadow (log + sensors only).
   two_node_mode: "off"
   two_node_cr: 24.4607
@@ -468,6 +471,7 @@ options:
   two_node_flow_lpm: 13.2
   two_node_horizon_hours: 12
   two_node_disturbance_sigma_kw: 0.001
+  two_node_disturbance_decay_hours: 3.0
   two_node_cascade_kp: 2.0
   two_node_cascade_ti_hours: 0.0
   two_node_cascade_slab_hours: 2.5
@@ -1149,6 +1153,7 @@ schema:
   trajectory_bias_cap_k: "float(0.0,5.0)"
   trajectory_bias_min_samples: "int(1,24)"
   trajectory_bias_fit_spacing_h: "float(0.1,1.0)?"
+  trajectory_comparison_export: "bool?"
   two_node_mode: "list(off|shadow)"
   two_node_cr: "float(0.5,200.0)?"
   two_node_cs: "float(0.2,100.0)?"
@@ -1163,6 +1168,7 @@ schema:
   two_node_flow_lpm: "float(1.0,100.0)?"
   two_node_horizon_hours: "int(2,24)?"
   two_node_disturbance_sigma_kw: "float(0.0,1.0)?"
+  two_node_disturbance_decay_hours: "float(0.0,48.0)?"
   two_node_cascade_kp: "float(0.0,20.0)?"
   two_node_cascade_ti_hours: "float(0.0,200.0)?"
   two_node_cascade_slab_hours: "float(0.5,12.0)?"

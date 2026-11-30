@@ -419,6 +419,9 @@ def convert_addon_to_env(config):
         'TRAJECTORY_BIAS_FIT_SPACING_H': str(
             config.get('trajectory_bias_fit_spacing_h', 0.5)
         ),
+        'TRAJECTORY_COMPARISON_EXPORT': str(
+            config.get('trajectory_comparison_export', True)
+        ).lower(),
         'TWO_NODE_MODE': str(
             config.get('two_node_mode', 'off')
         ),
@@ -460,6 +463,9 @@ def convert_addon_to_env(config):
         ),
         'TWO_NODE_DISTURBANCE_SIGMA_KW': str(
             config.get('two_node_disturbance_sigma_kw', 0.001)
+        ),
+        'TWO_NODE_DISTURBANCE_DECAY_HOURS': str(
+            config.get('two_node_disturbance_decay_hours', 3.0)
         ),
         'TWO_NODE_CASCADE_KP': str(
             config.get('two_node_cascade_kp', 2.0)

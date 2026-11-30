@@ -329,9 +329,10 @@ class TwoNodeShadow:
                     "made_ts": _iso(pend["ts"]), "lead_h": float(lead),
                     "outlet": pend.get("outlet"), "actual": _r(actual),
                     "p3b": pred.get("p3b"), "p3b_nodist": pred.get("p3b_nodist"),
+                    "p3b_constdist": pred.get("p3b_constdist"),
                     "legacy": pred.get("legacy"),
                 }
-                for key in ("p3b", "p3b_nodist", "legacy"):
+                for key in ("p3b", "p3b_nodist", "p3b_constdist", "legacy"):
                     v = _num(pred.get(key))
                     row[f"e_{key}"] = _r(actual - v, 4) if actual is not None and v is not None else None
                 if actual is not None:
@@ -369,17 +370,23 @@ class TwoNodeShadow:
         horizon_h = max(2, int(config.TWO_NODE_HORIZON_HOURS))
         n = int(round(horizon_h / tn.STEP_H))
         ta, gain0 = self._horizon_inputs(p, m, features, horizon_h, n)
-        gain = gain0 + x[2]
+        # The estimated unexplained heat (people, open windows, ...) is not
+        # assumed to last for the whole horizon: it decays with
+        # TWO_NODE_DISTURBANCE_DECAY_HOURS (0 = held constant).
+        decay = disturbance_profile(n)
+        gain = gain0 + x[2] * decay
+        gains = {"decay": gain, "const": gain0 + x[2], "none": gain0}
         lo, hi = float(bounds[0]), float(bounds[1])
 
-        def sim(outlet, with_dist=True):
-            tr, ts = tn.simulate(p, m.room, x[1], ta, gain if with_dist else gain0, outlet=outlet)
+        def sim(outlet, dist="decay"):
+            tr, ts = tn.simulate(p, m.room, x[1], ta, gains[dist], outlet=outlet)
             return tr, ts
 
         row: Dict[str, Any] = {
             "v": SCHEMA_VERSION, "type": "cycle", "ts": _iso(now),
             "meas": m.as_log(), "state": {
                 "room": _r(x[0]), "screed": _r(x[1]), "dist_kw": _r(x[2], 4),
+                "dist_decay_h": _r(config.TWO_NODE_DISTURBANCE_DECAY_HOURS, 2),
                 "sd_screed": _r(math.sqrt(max(0.0, self.state["P"][1][1])), 3),
             },
             "target": _r(target, 2), "horizon_h": horizon_h,
@@ -389,13 +396,15 @@ class TwoNodeShadow:
         pred = {}
         if published_outlet is not None:
             tr, _ = sim(np.full(n, published_outlet))
-            tr_nd, _ = sim(np.full(n, published_outlet), with_dist=False)
+            tr_nd, _ = sim(np.full(n, published_outlet), dist="none")
+            tr_cd, _ = sim(np.full(n, published_outlet), dist="const")
             legacy = _legacy_leads(legacy_simulate, published_outlet)
             for lead in LEADS_H:
                 k = int(round(lead / tn.STEP_H)) - 1
                 if k < n:
                     pred[f"{lead:g}"] = {
                         "p3b": _r(tr[k], 4), "p3b_nodist": _r(tr_nd[k], 4),
+                        "p3b_constdist": _r(tr_cd[k], 4),
                         "legacy": legacy.get(lead),
                     }
             row["A"] = {"outlet": _r(published_outlet, 2), "pred": pred,
@@ -508,6 +517,15 @@ class TwoNodeShadow:
             if not self._log_warned:
                 logging.warning("two-node log not writable: %s", exc)
                 self._log_warned = True
+
+
+def disturbance_profile(n: int) -> np.ndarray:
+    """Weight of the current disturbance estimate for each simulation step."""
+    tau = float(getattr(config, "TWO_NODE_DISTURBANCE_DECAY_HOURS", 0.0) or 0.0)
+    if tau <= 0:
+        return np.ones(n)
+    t_mid = (np.arange(n) + 0.5) * tn.STEP_H
+    return np.exp(-t_mid / tau)
 
 
 def _fill(values: List[Optional[float]]) -> List[float]:

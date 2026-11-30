@@ -701,6 +701,9 @@ configuration:
   trajectory_bias_fit_spacing_h:
     name: '[Trajektorie] Level-Bias Fit-Abstand (h)'
     description: 'Mindestabstand zwischen den Startzeitpunkten zweier gefitteter 1-h-Fenster. 1.0 = keine Überlappung (ein Fit pro Stunde), 0.5 = zwei Fits pro Stunde für schnellere Anpassung. Standard: 0.5.'
+  trajectory_comparison_export:
+    name: '[Erweitert] Live-Trajektorienvergleich exportieren'
+    description: 'Entwickler-Werkzeug: rechnet jeden Zyklus in einem separaten Prozess mit niedriger Priorität gegen ein festes Offline-Vergleichsprofil nach und schreibt Vergleichsdateien neben die Unified-State-Datei. Schaltet sich selbst ab (eine Info-Zeile), wenn die konfigurierte Suche nicht zu diesem Profil passt. Standard: true.'
   two_node_mode:
     name: '[Zwei-Knoten] Modus'
     description: 'Zwei-Knoten-Modell Raum + Estrich (P3b). off = aus, shadow = Beobachter, Vorhersagen und die Reglervarianten langer Horizont (B) und Estrich-Kaskade (C) laufen jeden Zyklus mit, werden geloggt (two_node_log.jsonl neben der Unified-State-Datei) und als Sensoren veröffentlicht, ohne die Regelung zu ändern. Standard: off.'
@@ -743,6 +746,9 @@ configuration:
   two_node_disturbance_sigma_kw:
     name: '[Zwei-Knoten] Störgrößen-Anpassung (kW)'
     description: 'Standardabweichung je Zyklus der geschätzten unerklärten Wärme (0 = aus). Standard 0.001: passt sich über Tage an; schnellere Werte haben die Vorhersagen im Nov 2026 verschlechtert.'
+  two_node_disturbance_decay_hours:
+    name: '[Zwei-Knoten] Abklingen der Störgröße in Prognosen (h)'
+    description: 'Die geschätzte unerklärte Wärme (z. B. Gäste, offene Fenster) klingt in Vorhersage und Reglern B/C mit dieser Zeitkonstante ab, statt über den ganzen Horizont angenommen zu werden. 0 = konstant. Das Log enthält zum Vergleich auch Vorhersagen ohne und mit konstanter Störgröße. Standard: 3.'
   two_node_cascade_kp:
     name: '[Zwei-Knoten] Kaskade P-Anteil (K/K)'
     description: 'Änderung des Estrich-Solls je K Raumabweichung im Kaskadenregler (C).'

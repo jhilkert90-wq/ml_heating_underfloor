@@ -784,6 +784,9 @@ configuration:
   trajectory_bias_fit_spacing_h:
     name: '[Trajectory] Level Bias Fit Spacing (h)'
     description: 'Minimum time between the starts of two fitted 1 h-ahead windows. 1.0 = no overlap (one fit per hour), 0.5 = two fits per hour for faster adaptation. Default: 0.5.'
+  trajectory_comparison_export:
+    name: '[Advanced] Live Trajectory Comparison Export'
+    description: 'Developer tool: replays every cycle in a separate low-priority process against a fixed offline comparison profile and writes comparison files next to the unified state file. Stops by itself (one info line) when the configured search settings differ from that profile. Default: true.'
   two_node_mode:
     name: '[Two-Node] Mode'
     description: 'Two-node room + screed model (P3b). off = disabled, shadow = observer, predictions and the controller variants long horizon (B) and screed cascade (C) run every cycle and are logged (two_node_log.jsonl next to the unified state file) and published as sensors, without changing control. Default: off.'
@@ -826,6 +829,9 @@ configuration:
   two_node_disturbance_sigma_kw:
     name: '[Two-Node] Disturbance adaptation (kW)'
     description: 'Per-cycle random-walk standard deviation of the estimated unexplained heat (0 = off). Default 0.001: adapts over days, faster settings made the Nov 2026 predictions worse.'
+  two_node_disturbance_decay_hours:
+    name: '[Two-Node] Disturbance decay in forecasts (h)'
+    description: 'The estimated unexplained heat (e.g. guests, open windows) fades with this time constant in predictions and controllers B/C instead of being assumed for the whole horizon. 0 = held constant. The log also records predictions without and with constant disturbance for comparison. Default: 3.'
   two_node_cascade_kp:
     name: '[Two-Node] Cascade P gain (K/K)'
     description: 'Screed target change per K room deviation in the cascade controller (C).'

@@ -708,6 +708,9 @@ TWO_NODE_ETA: float = float(os.getenv("TWO_NODE_ETA", "1.0"))
 TWO_NODE_FLOW_LPM: float = float(os.getenv("TWO_NODE_FLOW_LPM", "13.2"))
 TWO_NODE_HORIZON_HOURS: int = int(os.getenv("TWO_NODE_HORIZON_HOURS", "12"))
 TWO_NODE_DISTURBANCE_SIGMA_KW: float = float(os.getenv("TWO_NODE_DISTURBANCE_SIGMA_KW", "0.001"))
+# Decay time of the disturbance estimate in predictions / controllers [h]
+# (0 = held constant over the horizon).
+TWO_NODE_DISTURBANCE_DECAY_HOURS: float = float(os.getenv("TWO_NODE_DISTURBANCE_DECAY_HOURS", "3.0"))
 TWO_NODE_CASCADE_KP: float = float(os.getenv("TWO_NODE_CASCADE_KP", "2.0"))
 TWO_NODE_CASCADE_TI_HOURS: float = float(os.getenv("TWO_NODE_CASCADE_TI_HOURS", "0.0"))
 TWO_NODE_CASCADE_SLAB_HOURS: float = float(os.getenv("TWO_NODE_CASCADE_SLAB_HOURS", "2.5"))
