@@ -1,5 +1,13 @@
 # Changelog - ML Heating Underfloor
 
+## [0.3.25] - 2026-11-30
+
+### Added
+- Two-node shadow: option `two_node_disturbance_decay_hours` (default 3 h). The estimated unexplained heat (e.g. guests) fades in predictions and controllers B/C instead of being assumed for the whole 12 h horizon; the log additionally records predictions with the disturbance held constant (`p3b_constdist`).
+
+### Fixed
+- **Live trajectory comparison export**: when the configured trajectory search differs from the fixed offline comparison profile (e.g. `trajectory_search_early_steps` ≠ 3) the replay no longer fails with a warning every cycle; it logs one info line and stops until restart. New option `trajectory_comparison_export` (default true) to switch the export off.
+
 ## [0.3.24] - 2026-11-30
 
 ### Added
