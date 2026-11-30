@@ -194,3 +194,12 @@ def test_scheduler_off_when_disabled(monkeypatch):
     monkeypatch.setattr(config, "TWO_NODE_FIT_ENABLED", False)
     tf._PROC = None
     assert tf.maybe_start(datetime(2026, 12, 2, 4, 0, tzinfo=timezone.utc)) is None
+
+
+def test_first_run_with_empty_store_and_no_ha_data():
+    """Very first run: no store, no seed, HA without data -> no crash."""
+    summary = tf.run(ha_client=FakeHA({}))
+    assert summary["store_rows"] == 0
+    assert summary["fit"]["status"] == "rejected"
+    assert "not enough data" in summary["fit"]["reasons"][0]
+    assert summary["ingest"]["status"] == "ok"

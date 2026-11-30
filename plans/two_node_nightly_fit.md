@@ -19,6 +19,14 @@ Umgeschaltet wird erst nach Auswertung (`two_node_params_source: config | auto`)
   zusätzliche Heizwärme).
 - Der Fit läuft parallel; keine automatische Übernahme in die Regelung.
 
+## Umsetzungsstand
+- A–F umgesetzt (`src/two_node_data.py`, `src/two_node_fit.py`, Varianten in
+  `src/two_node_shadow.py`, Verdrahtung in `src/cycle_routes.py`, Doku in
+  docs/TWO_NODE_MODEL.md).
+- Geprüft: HA-Ereignis-Raster gegen CSV-Raster auf denselben Daten (Energie ±0,1 %),
+  Ende-zu-Ende mit Seed + simuliertem HA-Verlauf (Lauf 1,3 s, Fit angenommen).
+- Abweichung: η = 1 gilt nicht als „Grenze getroffen“ (physikalische Obergrenze).
+
 ## Datenfluss
 ```
 03:15 Uhr (einmal pro Nacht; Begründung siehe „Startzeit“)

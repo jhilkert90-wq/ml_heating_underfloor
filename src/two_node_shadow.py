@@ -40,6 +40,17 @@ from . import two_node_model as tn
 SCHEMA_VERSION = 1
 STATE_KEY = "two_node"
 LOG_FILE_NAME = "two_node_log.jsonl"
+# Parameter sets running in parallel: "config" (add-on options) and "auto"
+# (nightly fit, src/two_node_fit.py).  Each has its own observer state and log.
+VARIANTS = ("config", "auto")
+
+
+def state_key(variant: str = "config") -> str:
+    return STATE_KEY if variant == "config" else f"{STATE_KEY}_{variant}"
+
+
+def log_file_name(variant: str = "config") -> str:
+    return LOG_FILE_NAME if variant == "config" else f"two_node_{variant}_log.jsonl"
 LEADS_H = (1.0, 2.0, 4.0, 8.0)
 MAX_GAP_S = 2 * 3600.0           # longer pauses restart the observer
 MAX_SUBSTEP_H = tn.STEP_H
@@ -182,9 +193,11 @@ def read_measurement(ha_client: Any, all_states: Any) -> Measurement:
 class TwoNodeShadow:
     """Observer, shadow predictions, controller variants, log and stats."""
 
-    def __init__(self, state_manager: Any, log_path: Optional[str] = None):
+    def __init__(self, state_manager: Any, log_path: Optional[str] = None, variant: str = "config"):
         self.state_manager = state_manager
-        self.log_path = log_path or default_log_path(state_manager)
+        self.variant = variant
+        self.key = state_key(variant)
+        self.log_path = log_path or default_log_path(state_manager, variant)
         self.state = self._fresh()
         self._log_warned = False
         self._load()
@@ -199,7 +212,7 @@ class TwoNodeShadow:
 
     def _load(self) -> None:
         try:
-            stored = self.state_manager.get_operational_state().get(STATE_KEY)
+            stored = self.state_manager.get_operational_state().get(self.key)
         except Exception:
             stored = None
         if isinstance(stored, dict) and stored.get("version") == SCHEMA_VERSION:
@@ -209,7 +222,7 @@ class TwoNodeShadow:
 
     def persist(self) -> None:
         self.state_manager.update_operational_state(
-            **{STATE_KEY: json.loads(json.dumps(self.state, default=_json_default))}
+            **{self.key: json.loads(json.dumps(self.state, default=_json_default))}
         )
 
     # -- observer ----------------------------------------------------------
@@ -242,8 +255,17 @@ class TwoNodeShadow:
         logging.info("Two-node observer (re)started: room %.2f °C, screed %.2f °C", m.room, screed)
         return True
 
-    def observe(self, now: float, m: Measurement, p: tn.TwoNodeParams) -> Dict[str, Any]:
-        """Propagate with the previous inputs, then correct with ``m``."""
+    def observe(
+        self, now: float, m: Measurement, p: tn.TwoNodeParams,
+        interval_power_kw: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Propagate with the previous inputs, then correct with ``m``.
+
+        ``interval_power_kw`` is the mean heat into the floor over the
+        interval since the last update (from the HA history of the thermal
+        power).  Without it the reading of the previous update is held, which
+        misses or overweights short defrosts.
+        """
         last_t = self.state.get("t")
         if self.state.get("x") is None or last_t is None or now - last_t > MAX_GAP_S or now < last_t:
             restarted = self._reset(now, m, p)
@@ -256,7 +278,11 @@ class TwoNodeShadow:
         inp = self.state.get("last_input") or {}
         ta = _num(inp.get("outdoor"))
         ta = ta if ta is not None else (m.outdoor if m.outdoor is not None else 5.0)
-        power = _num(inp.get("power_kw"))
+        power = _num(interval_power_kw)
+        power_source = "interval_mean"
+        if power is None:
+            power = _num(inp.get("power_kw"))
+            power_source = "held_reading"
         power = power if power is not None else 0.0
         gain = float(tn.gains_kw(p, inp.get("pv_kw", 0.0), inp.get("sun", 0.0), inp.get("fireplace", 0.0)))
         remaining = (now - last_t) / 3600.0
@@ -287,6 +313,7 @@ class TwoNodeShadow:
         return {
             "status": "ok", "innovation_room": _r(innovation[0], 4) if innovation is not None and m.room is not None else None,
             "screed_measured": bool(m.heating_floor),
+            "power_kw": _r(power, 3), "power_source": power_source,
         }
 
     def _record_obs(self, now: float, m: Measurement) -> None:
@@ -555,20 +582,93 @@ def _iso(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat(timespec="seconds")
 
 
-def default_log_path(state_manager: Any) -> Optional[str]:
+def default_log_path(state_manager: Any, variant: str = "config") -> Optional[str]:
     state_file = getattr(state_manager, "state_file", None)
     if not isinstance(state_file, (str, PurePath)) or not str(state_file):
         return None
-    return os.path.join(os.path.dirname(str(state_file)) or ".", LOG_FILE_NAME)
+    return os.path.join(os.path.dirname(str(state_file)) or ".", log_file_name(variant))
 
 
 _RUNTIMES: Dict[str, TwoNodeShadow] = {}
 
 
-def get_runtime(state_manager: Any) -> TwoNodeShadow:
-    key = str(getattr(state_manager, "state_file", id(state_manager)))
+def get_runtime(state_manager: Any, variant: str = "config") -> TwoNodeShadow:
+    key = f"{getattr(state_manager, 'state_file', id(state_manager))}#{variant}"
     rt = _RUNTIMES.get(key)
     if rt is None or rt.state_manager is not state_manager:
-        rt = TwoNodeShadow(state_manager)
+        rt = TwoNodeShadow(state_manager, variant=variant)
         _RUNTIMES[key] = rt
     return rt
+
+
+_AUTO_CACHE: Dict[str, Any] = {"mtime": None, "params": None}
+
+
+def params_for(variant: str, flow_lpm: Optional[float] = None) -> Optional[tn.TwoNodeParams]:
+    """Parameter set of a variant; ``None`` when the auto set does not exist yet."""
+    if variant == "config":
+        return params_from_config(flow_lpm)
+    from . import two_node_fit
+
+    path = os.path.join(two_node_fit.data_dir(), two_node_fit.PARAMS_FILE)
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return None
+    if _AUTO_CACHE["mtime"] != mtime:
+        _AUTO_CACHE.update(mtime=mtime, params=two_node_fit.load_auto_params())
+    p = _AUTO_CACHE["params"]
+    return p.with_flow(flow_lpm) if p is not None else None
+
+
+def active_variants(flow_lpm: Optional[float] = None) -> Dict[str, tn.TwoNodeParams]:
+    out = {}
+    for v in VARIANTS:
+        p = params_for(v, flow_lpm)
+        if p is not None:
+            out[v] = p
+    return out
+
+
+def published_variant(available) -> str:
+    want = str(getattr(config, "TWO_NODE_PARAMS_SOURCE", "config"))
+    return want if want in available else "config"
+
+
+def interval_mean_power(
+    ha_client: Any, since: float, until: float,
+) -> Optional[float]:
+    """Mean heat into the floor [kW] over (since, until] from HA history.
+
+    Zero-order hold of the thermal power with DHW minutes set to 0 (same rule
+    as the nightly ingest).  ``None`` when the history is not available.
+    """
+    if not config.THERMAL_POWER_ENTITY_ID or until - since < 60 or until - since > MAX_GAP_S:
+        return None
+    try:
+        import pandas as pd
+
+        from . import two_node_data as tdd
+        from .two_node_fit import parse_history
+
+        entities = {"power_w": config.THERMAL_POWER_ENTITY_ID}
+        if config.DHW_STATUS_ENTITY_ID:
+            entities["dhw"] = config.DHW_STATUS_ENTITY_ID
+        start = datetime.fromtimestamp(since, tz=timezone.utc)
+        end = datetime.fromtimestamp(until, tz=timezone.utc)
+        raw = ha_client.get_history_bulk(list(entities.values()), start, end, timeout=15)
+        if not raw:
+            return None
+        ev = parse_history(raw, entities)
+        if not ev.get("power_w"):
+            return None
+        power = tdd.events_to_minutes(ev["power_w"], start, end) / 1000.0
+        if ev.get("dhw"):
+            dhw = tdd.events_to_minutes(ev["dhw"], start, end).fillna(0.0)
+            power = power.where(~(dhw > 0.5), 0.0)
+        if power.notna().mean() < 0.5:
+            return None
+        return float(power.mean())
+    except Exception:
+        logging.debug("Two-node interval power unavailable", exc_info=True)
+        return None

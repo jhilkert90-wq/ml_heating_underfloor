@@ -309,3 +309,115 @@ def test_decayed_disturbance_keeps_cascade_heating(tmp_path, monkeypatch):
     c_decay = rt.plan(1200.0, m, P, _steady_features(), ss["outlet"], 22.3)["C"]
     assert c_decay["slab_steady"] > c_const["slab_steady"]
     assert c_decay["outlet"] > c_const["outlet"]
+
+
+# --- parallel "auto" parameter set, interval power, fit sensor ---------------
+class HistoryHA(FakeHA):
+    """FakeHA that also answers history requests (thermal power with a defrost)."""
+
+    def __init__(self, states, start):
+        super().__init__(states)
+        self.start = start
+        self.history_calls = 0
+
+    def get_history_bulk(self, ids, start, end, timeout=120):
+        from datetime import datetime, timezone
+        self.history_calls += 1
+        t = lambda s: datetime.fromtimestamp(self.start + s, tz=timezone.utc).isoformat()  # noqa: E731
+        out = []
+        if "sensor.pth" in ids:
+            out.append([{"entity_id": "sensor.pth", "state": "3000", "last_changed": t(0)},
+                        {"state": "-7000", "last_changed": t(120)},
+                        {"state": "3000", "last_changed": t(540)}])
+        if "binary_sensor.dhw" in ids:
+            out.append([{"entity_id": "binary_sensor.dhw", "state": "off", "last_changed": t(0)}])
+        return out
+
+
+def test_interval_mean_power_includes_short_defrost():
+    ha = HistoryHA({}, 2_000_000.0)
+    mean = tns.interval_mean_power(ha, 2_000_000.0, 2_000_600.0)
+    # 2 min at 3 kW, 7 min at -7 kW, 1 min at 3 kW
+    assert mean == pytest.approx((3 * 3.0 - 7 * 7.0) / 10.0)
+    assert tns.interval_mean_power(ha, 2_000_000.0, 2_000_030.0) is None   # too short
+    assert tns.interval_mean_power(FakeHA({}), 0.0, 600.0) is None          # no history API
+
+
+def test_observer_uses_interval_power(tmp_path):
+    rt, ss = _steady_runtime(tmp_path)
+    m = meas(22.3, 3.0, ss["outlet"], ss["slab"] - P.s0)
+    info = rt.observe(600.0, m, P, interval_power_kw=-4.0)
+    assert info["power_source"] == "interval_mean" and info["power_kw"] == -4.0
+    rt2, _ = _steady_runtime(tmp_path / "b")
+    info2 = rt2.observe(600.0, m, P)
+    assert info2["power_source"] == "held_reading"
+    assert rt.state["x"][1] < rt2.state["x"][1]          # defrost cooled the screed
+
+
+def _write_auto(tmp_path, monkeypatch, **changes):
+    import json as _json
+    from dataclasses import replace as _replace
+    from src import two_node_fit
+    monkeypatch.setattr(config, "TWO_NODE_DATA_DIR", str(tmp_path / "data"))
+    os.makedirs(two_node_fit.data_dir(), exist_ok=True)
+    auto = _replace(P, **changes)
+    with open(os.path.join(two_node_fit.data_dir(), two_node_fit.PARAMS_FILE), "w") as fh:
+        _json.dump({"params": {k: getattr(auto, k) for k in ("cr", "cs", "r", "u", "gpv", "bl", "gfp", "q0", "s0", "eta")},
+                    "val_mae_4h": 0.09, "accepted_at": "2026-12-01T03:20:00+00:00"}, fh)
+    with open(os.path.join(two_node_fit.data_dir(), two_node_fit.STATUS_FILE), "w") as fh:
+        _json.dump({"finished_at": "2026-12-01T03:21:00+00:00", "store_rows": 8000,
+                    "fit": {"status": "accepted", "reasons": []}}, fh)
+    tns._AUTO_CACHE.update(mtime=None, params=None)
+
+
+def test_auto_variant_runs_in_parallel_and_config_is_published(tmp_path, monkeypatch):
+    from src import cycle_routes
+    tns._RUNTIMES.clear()
+    _write_auto(tmp_path, monkeypatch, gfp=5.0, cr=28.0)
+    monkeypatch.setattr(config, "TWO_NODE_PARAMS_SOURCE", "config")
+    ctx = _ctx(tmp_path)
+    cycle_routes.step_two_node_observe(ctx)
+    cycle_routes.step_two_node_shadow(ctx)
+    op = ctx.state_manager.operational
+    assert op["two_node"]["x"] and op["two_node_auto"]["x"]
+    assert os.path.exists(tmp_path / "two_node_log.jsonl")
+    assert os.path.exists(tmp_path / "two_node_auto_log.jsonl")
+    pub = ctx.ha_client.published
+    assert pub["sensor.ml_heating_two_node_slab_temp"][1]["variant"] == "config"
+    assert "auto_screed" in pub["sensor.ml_heating_two_node_slab_temp"][1]
+    assert "auto_c_outlet" in pub["sensor.ml_heating_two_node_outlet_cascade"][1]
+    assert pub["sensor.ml_heating_two_node_fit"][0] == 0.09
+
+
+def test_params_source_auto_publishes_auto(tmp_path, monkeypatch):
+    from src import cycle_routes
+    tns._RUNTIMES.clear()
+    _write_auto(tmp_path, monkeypatch, gfp=5.0)
+    monkeypatch.setattr(config, "TWO_NODE_PARAMS_SOURCE", "auto")
+    ctx = _ctx(tmp_path)
+    cycle_routes.step_two_node_observe(ctx)
+    cycle_routes.step_two_node_shadow(ctx)
+    pub = ctx.ha_client.published
+    assert pub["sensor.ml_heating_two_node_slab_temp"][1]["variant"] == "auto"
+    assert "config_screed" in pub["sensor.ml_heating_two_node_slab_temp"][1]
+
+
+def test_without_auto_params_only_config_runs(tmp_path, monkeypatch):
+    from src import cycle_routes
+    tns._RUNTIMES.clear()
+    monkeypatch.setattr(config, "TWO_NODE_DATA_DIR", str(tmp_path / "empty"))
+    tns._AUTO_CACHE.update(mtime=None, params=None)
+    monkeypatch.setattr(config, "TWO_NODE_PARAMS_SOURCE", "auto")   # falls back to config
+    ctx = _ctx(tmp_path)
+    cycle_routes.step_two_node_observe(ctx)
+    assert "two_node_auto" not in ctx.state_manager.operational
+    assert ctx.ha_client.published["sensor.ml_heating_two_node_slab_temp"][1]["variant"] == "config"
+
+
+def test_observe_step_starts_scheduler(tmp_path, monkeypatch):
+    from src import cycle_routes, two_node_fit
+    calls = []
+    monkeypatch.setattr(two_node_fit, "maybe_start", lambda: calls.append(1))
+    tns._RUNTIMES.clear()
+    cycle_routes.step_two_node_observe(_ctx(tmp_path))
+    assert calls == [1]

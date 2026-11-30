@@ -82,11 +82,51 @@ Defaults are the output of `scripts/fit_two_node_from_csv.py` on 1 Oct – 30 No
   * `sensor.ml_heating_two_node_mae` – rolling 48 h MAE after 4 h
     (attributes: all leads, P3b and legacy)
 
+## Nightly fit from Home Assistant (parameter set "auto")
+
+With `two_node_mode: shadow` and `two_node_fit_enabled: true` (default) the add-on
+starts `python -m src.two_node_fit` once per night at `two_node_fit_time`
+(default 03:15 local) in a low-priority subprocess:
+
+1. **Ingest** – HA history (`/api/history/period`) of room, outdoor, supply,
+   return, thermal power, PV, DHW, fireplace and sun protection since the last
+   stored time stamp, turned into the 10-min grid (`src/two_node_data.py`, same
+   rules as the CSV script) and added to the persistent store
+   `two_node_data/grid.csv.gz` next to the unified state file (rolling
+   `two_node_fit_window_days` + 7 days). Stored days are never fetched again.
+2. **Seed** – grid files in `two_node_data/seed/` (written by
+   `scripts/fit_two_node_from_csv.py --export-grid`) are merged once; HA data
+   wins where both exist. Use this for the time before the HA history starts.
+3. **Fit** – last `two_node_fit_window_days` (default 60), newest
+   `two_node_fit_validation_days` (default 4) held out; warm start and a weak
+   prior at the current auto set; U fixed when the outdoor range < 5 K.
+4. **Checks** – enough windows, no parameter at its bound (η = 1 is the physical
+   limit and allowed), validation MAE after 4 h not worse than the current set
+   (2 % tolerance), per-parameter change limited to `two_node_fit_max_step`
+   (larger changes applied partially), heating curve change ≤ 1 K, plausible
+   time constants. Accepted sets go to `two_node_data/params_auto.json`; every
+   run is appended to `fit_history.jsonl`, the last one is in `fit_status.json`
+   and `fit_run.log`.
+
+Manual run: create `/data/config/two_node_fit_flag` (picked up within one cycle).
+
+The **auto** set runs in parallel to the **config** set (add-on options): own
+observer (`operational_state.two_node_auto`), own predictions and B/C, own log
+`two_node_auto_log.jsonl`. `two_node_params_source: config | auto` decides which
+set fills the sensors; the other one is shown as `auto_*` / `config_*`
+attributes. `sensor.ml_heating_two_node_fit` shows the validation MAE after
+4 h of the auto set and the last run's status.
+
+The observers use the **mean** heat into the floor over the interval since the
+last update (HA history of `thermal_power_entity`, DHW minutes = 0), so short
+defrosts between two cycles are counted correctly.
+
 ## Refitting from CSV exports
 
 ```
 python scripts/fit_two_node_from_csv.py --sensors sensordaten.csv --rooms RT.csv \
-    --pv history_pv.csv --start 2026-10-01 --split 2026-11-10 --out-dir out/
+    --pv history_pv.csv --start 2026-10-01 --split 2026-11-10 --out-dir out/ \
+    --export-grid out/two_node_seed.csv.gz    # optional: seed for the nightly fit
 ```
 
 Writes `two_node_params.json` (add-on option names) and a report.  Data rules

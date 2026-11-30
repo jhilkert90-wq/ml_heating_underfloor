@@ -1171,6 +1171,12 @@ def get_sensor_attributes(entity_id: str) -> Dict[str, Any]:
             "device_class": "temperature",
             "icon": "mdi:thermometer-water",
         },
+        "sensor.ml_heating_two_node_fit": {
+            "unique_id": "ml_heating_two_node_fit",
+            "friendly_name": "ML Heating Two-Node Nightly Fit (validation MAE 4h)",
+            "unit_of_measurement": "°C",
+            "icon": "mdi:tune-variant",
+        },
         "sensor.ml_heating_two_node_mae": {
             "unique_id": "ml_heating_two_node_mae",
             "friendly_name": "ML Heating Two-Node MAE 4h",

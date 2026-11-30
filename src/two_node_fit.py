@@ -96,10 +96,17 @@ def _now() -> datetime:
 # ---------------------------------------------------------------------------
 # Store
 # ---------------------------------------------------------------------------
+def empty_store() -> pd.DataFrame:
+    idx = pd.DatetimeIndex([], tz="UTC", name="ts")
+    df = pd.DataFrame({c: pd.Series(dtype=float) for c in tdd.GRID_COLUMNS}, index=idx)
+    df["ok"] = df["ok"].astype(bool)
+    return df
+
+
 def load_store() -> pd.DataFrame:
     path = _path(STORE_FILE)
     if not os.path.exists(path):
-        return pd.DataFrame(columns=tdd.GRID_COLUMNS)
+        return empty_store()
     df = pd.read_csv(path, index_col="ts")
     df.index = pd.to_datetime(df.index, utc=True, format="ISO8601")
     df["ok"] = df["ok"].astype(str).str.lower().isin(["true", "1", "1.0"])
@@ -371,7 +378,7 @@ def run(do_ingest: bool = True, do_fit: bool = True, ha_client: Any = None) -> D
     store = load_store()
     if meta and meta.get("version") != tdd.DATA_RULES_VERSION:
         LOGGER.info("Two-node store: data rules changed, rebuilding from HA and seeds")
-        store = load_store().iloc[0:0]
+        store = empty_store()
         for path in glob.glob(os.path.join(_path("seed"), "imported", "*.csv*")):
             shutil.copy(path, _path("seed"))
     store, seeds = import_seeds(store)

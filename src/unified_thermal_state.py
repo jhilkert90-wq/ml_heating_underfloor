@@ -123,6 +123,7 @@ EXTRA_OPERATIONAL_KEYS = frozenset(
         "last_computed_temp",
         "trajectory_bias",
         "two_node",
+        "two_node_auto",
     }
 )
 
