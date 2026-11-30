@@ -781,6 +781,9 @@ configuration:
   trajectory_bias_min_samples:
     name: '[Trajectory] Level Bias Minimum Samples'
     description: 'Resolved residuals required before the learned offset is used (applied or evaluated in the log). Default: 3.'
+  trajectory_bias_fit_spacing_h:
+    name: '[Trajectory] Level Bias Fit Spacing (h)'
+    description: 'Minimum time between the starts of two fitted 1 h-ahead windows. 1.0 = no overlap (one fit per hour), 0.5 = two fits per hour for faster adaptation. Default: 0.5.'
   shadow_mode:
     name: '[Advanced] Shadow Mode'
     description: When enabled, ML Heating calculates outlet temperatures and learns

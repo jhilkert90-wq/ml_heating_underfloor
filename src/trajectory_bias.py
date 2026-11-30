@@ -366,14 +366,7 @@ class TrajectoryBiasTracker:
         self.state["blocked"] = [t for t in self.state["blocked"] if t <= future]
         if (self.state["last_fit_end"] or 0.0) > future:
             self.state["last_fit_end"] = None
-        last_ts = self.state["obs"][-1][0] if self.state["obs"] else None
-        if indoor_f is not None and (last_ts is None or now > last_ts):
-            self.state["obs"].append(
-                [float(now), indoor_f, 1 if hp_on else 0, 1 if fireplace_on else 0]
-            )
-        cutoff = now - MAX_AGE_S
-        self.state["obs"] = [o for o in self.state["obs"] if o[0] >= cutoff]
-        self.state["setpoints"] = [s for s in self.state["setpoints"] if s[0] >= cutoff]
+        self._append_obs(now, indoor_f, hp_on, fireplace_on)
 
         resolved = self._resolve_due(now)
         self._decay_if_stale(now)
@@ -388,6 +381,42 @@ class TrajectoryBiasTracker:
             "n_fit": self.n_fit,
             "mode": mode,
         }
+
+    def _append_obs(
+        self,
+        now: float,
+        indoor: Optional[float],
+        hp_on: bool,
+        fireplace_on: bool,
+    ) -> None:
+        last_ts = self.state["obs"][-1][0] if self.state["obs"] else None
+        if indoor is not None and (last_ts is None or now > last_ts):
+            self.state["obs"].append(
+                [float(now), indoor, 1 if hp_on else 0, 1 if fireplace_on else 0]
+            )
+        cutoff = now - MAX_AGE_S
+        self.state["obs"] = [o for o in self.state["obs"] if o[0] >= cutoff]
+        self.state["setpoints"] = [s for s in self.state["setpoints"] if s[0] >= cutoff]
+
+    def observe(
+        self,
+        now: float,
+        indoor: Optional[float],
+        hp_on: bool,
+        fireplace_on: bool = False,
+    ) -> None:
+        """Record a room temperature in a cycle that does not plan.
+
+        Blocking (defrost / DHW), grace and idle cycles still measure the room.
+        Without these samples every defrost or DHW run leaves an observation
+        hole, and windows across it are dropped (``no_observation`` /
+        ``obs_gap``) exactly in the cold, defrost-heavy nights where the level
+        bias matters most.  Nothing is resolved or fitted here; that happens
+        at the next planning cycle.  DHW windows stay excluded via
+        :meth:`mark_blocked`.
+        """
+        self._drop_if_reset()
+        self._append_obs(now, _num(indoor), hp_on, fireplace_on)
 
     def _decay_if_stale(self, now: float) -> None:
         last_valid = self.state.get("last_valid_ts")
@@ -422,6 +451,13 @@ class TrajectoryBiasTracker:
         alpha = float(config.TRAJECTORY_BIAS_ALPHA)
         cap = float(config.TRAJECTORY_BIAS_CAP_K)
         fit_lead = fit_lead_key()
+        # Minimum spacing between the starts of two fitted windows.  The old
+        # rule (no overlap) allowed one fit per lead time, i.e. one per hour,
+        # which needs ~5 h to absorb a level error.
+        spacing_s = min(
+            float(fit_lead), max(0.0, float(config.TRAJECTORY_BIAS_FIT_SPACING_H))
+        ) * 3600.0
+        lead_s = float(fit_lead) * 3600.0
         count = 0
         keep: List[Dict[str, Any]] = []
         for pend in sorted(self.state["pending"], key=lambda p: p.get("ts", 0.0)):
@@ -478,12 +514,13 @@ class TrajectoryBiasTracker:
                     if sens is None or abs(sens) < MIN_SENSITIVITY:
                         skip = "low_sensitivity"
                     # Overlapping windows share most of their data: only a
-                    # window starting after the last fitted one is learned.
-                    # Unnoticed cooling must act quickly: every such window
-                    # counts with the full weight.
+                    # window starting at least TRAJECTORY_BIAS_FIT_SPACING_H
+                    # after the last fitted one is learned (spacing = lead
+                    # means no overlap).  Unnoticed cooling must act quickly:
+                    # every such window counts with the full weight.
                     elif cooling or pend["ts"] >= (
                         self.state["last_fit_end"] or 0.0
-                    ) - 1.0:
+                    ) - lead_s + spacing_s - 1.0:
                         self.state["delta_eq_k"], delta_meas = update_offset(
                             delta_before, self.n_fit, actual - raw, sens,
                             alpha, cap, weighted=not cooling,

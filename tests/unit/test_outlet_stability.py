@@ -32,6 +32,46 @@ class TestHelpers:
         assert reference_outlet(-30.0, 22.5, 0.12, 0.83, 20.0, 30.0) == 30.0
         assert reference_outlet(0.0, 22.5, 0.12, 0.0, 20.0, 35.0) is None
 
+    def test_reference_adds_half_loop_spread_and_bias(self):
+        base = reference_outlet(0.0, 22.3, 0.13, 0.69, 20.0, 35.0)
+        assert reference_outlet(
+            0.0, 22.3, 0.13, 0.69, 20.0, 35.0, 4.0
+        ) == pytest.approx(base + 2.0)
+        # A negative level bias (model too warm) needs a higher outlet.
+        biased = reference_outlet(0.0, 22.3, 0.13, 0.69, 20.0, 35.0, 0.0, -0.3)
+        assert biased == pytest.approx(
+            reference_outlet(0.0, 22.6, 0.13, 0.69, 20.0, 35.0)
+        )
+        assert biased > base
+        # Invalid extras fall back to the plain base curve.
+        assert reference_outlet(
+            0.0, 22.3, 0.13, 0.69, 20.0, 35.0, float("nan"), None
+        ) == pytest.approx(base)
+
+    @pytest.mark.parametrize("delta_t, bias", [(2.5, 0.0), (4.5, -0.3)])
+    def test_reference_is_steady_state_of_trajectory_model(self, delta_t, bias):
+        """The simulated room settles at the target with the reference outlet."""
+        from src.thermal_equilibrium_model import ThermalEquilibriumModel
+
+        model = ThermalEquilibriumModel()
+        model.orchestrator = None
+        model.thermal_time_constant = 4.0
+        model.heat_loss_coefficient = 0.13
+        model.outlet_effectiveness = 0.69
+        model.slab_time_constant_hours = 4.0
+        target, outdoor = 22.3, 0.0
+        ref = reference_outlet(
+            outdoor, target, 0.13, model.get_outlet_effectiveness(outdoor),
+            20.0, 40.0, delta_t, bias,
+        )
+        result = model.predict_thermal_trajectory(
+            current_indoor=target, target_indoor=target, outlet_temp=ref,
+            outdoor_temp=outdoor, time_horizon_hours=72,
+            time_step_minutes=10, pv_power=0.0, inlet_temp=ref - delta_t,
+            delta_t_floor=delta_t, indoor_temp_delta_60m=0.0, eq_bias_k=bias,
+        )
+        assert result["trajectory"][-1] == pytest.approx(target, abs=0.02)
+
     def test_band_widens_with_demand(self):
         assert reference_band(False, 4.0, 3.0) == 4.0
         assert reference_band(True, 4.0, 3.0) == 7.0

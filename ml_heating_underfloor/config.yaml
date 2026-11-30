@@ -450,6 +450,9 @@ options:
   trajectory_bias_cap_k: 1.5
   # Resolved samples needed before the offset is used.
   trajectory_bias_min_samples: 3
+  # Minimum time between two fitted 1 h windows in hours (1.0 = no overlap,
+  # one fit per hour; 0.5 = two fits per hour, faster adaptation).
+  trajectory_bias_fit_spacing_h: 0.5
 
   # === Shadow Mode Configuration ===
   # When enabled, ML runs as a dedicated shadow deployment without affecting
@@ -1126,6 +1129,7 @@ schema:
   trajectory_bias_alpha: "float(0.01,1.0)"
   trajectory_bias_cap_k: "float(0.0,5.0)"
   trajectory_bias_min_samples: "int(1,24)"
+  trajectory_bias_fit_spacing_h: "float(0.1,1.0)?"
   # Shadow Mode
   shadow_mode: "bool"
   ml_heating_control_entity: "str"

@@ -153,7 +153,8 @@ def test_main_loop_runs_once(
     mock_save_state.assert_called()
     call_kwargs = mock_save_state.call_args[1]
     assert call_kwargs.get("last_indoor_temp") == 20.5
-    assert call_kwargs.get("last_final_temp") == 43.0
+    # The mocked 43 °C prediction is clamped to the configured maximum.
+    assert call_kwargs.get("last_final_temp") == config.CLAMP_MAX_ABS
     
     # Verify set_state was called to update the target temperature
     # This confirms the prediction result was used
@@ -169,7 +170,7 @@ def test_main_loop_runs_once(
     # )
     mock_ha_instance.set_state.assert_any_call(
         config.TARGET_OUTLET_TEMP_ENTITY_ID,
-        43.0,
+        float(config.CLAMP_MAX_ABS),
         {},
         round_digits=None,
     )

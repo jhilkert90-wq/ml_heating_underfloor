@@ -698,6 +698,9 @@ configuration:
   trajectory_bias_min_samples:
     name: '[Trajektorie] Level-Bias Mindestanzahl Samples'
     description: 'Anzahl aufgelöster Residuen, bevor der gelernte Offset verwendet wird (angewendet bzw. im Log ausgewertet). Standard: 3.'
+  trajectory_bias_fit_spacing_h:
+    name: '[Trajektorie] Level-Bias Fit-Abstand (h)'
+    description: 'Mindestabstand zwischen den Startzeitpunkten zweier gefitteter 1-h-Fenster. 1.0 = keine Überlappung (ein Fit pro Stunde), 0.5 = zwei Fits pro Stunde für schnellere Anpassung. Standard: 0.5.'
   shadow_mode:
     name: '[Erweitert] Schattenmodus'
     description: When enabled, ML Heating calculates outlet temperatures and learns

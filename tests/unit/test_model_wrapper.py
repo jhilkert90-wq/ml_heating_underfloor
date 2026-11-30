@@ -1616,6 +1616,9 @@ class TestBinarySearchRobustObjectiveSelection:
         monkeypatch.setattr(config, "TRAJECTORY_STEPS", 4)
         monkeypatch.setattr(config, "TRAJECTORY_SEARCH_EARLY_STEPS", 3)
         monkeypatch.setattr(config, "CLAMP_MIN_ABS", 20.0)
+        # This test is about the search objective only; the base-curve
+        # reference band would otherwise decide between the two plateaus.
+        monkeypatch.setattr(config, "OUTLET_REFERENCE_ENABLED", False)
 
         wrapper_instance._current_features = {
             "inlet_temp": 24.0,

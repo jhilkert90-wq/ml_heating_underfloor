@@ -670,6 +670,11 @@ TRAJECTORY_BIAS_FIT_LEAD_H: float = float(
     os.getenv("TRAJECTORY_BIAS_FIT_LEAD_H", "1.0")
 )
 # Without valid samples for STALE_H hours the offset decays with DECAY_TAU_H.
+# Minimum time between the starts of two fitted windows [h].  Equal to the
+# fit lead (1 h) = no overlap (one fit per hour); 0.5 = two fits per hour.
+TRAJECTORY_BIAS_FIT_SPACING_H: float = max(
+    0.0, float(os.getenv("TRAJECTORY_BIAS_FIT_SPACING_H", "0.5"))
+)
 TRAJECTORY_BIAS_STALE_H: float = float(os.getenv("TRAJECTORY_BIAS_STALE_H", "3"))
 TRAJECTORY_BIAS_DECAY_TAU_H: float = float(
     os.getenv("TRAJECTORY_BIAS_DECAY_TAU_H", "12")

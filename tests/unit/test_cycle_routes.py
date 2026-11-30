@@ -1431,3 +1431,97 @@ def test_calm_check_uses_adjusted_target_for_demand():
     # shifted target 22.9: deficit 0.4 K >= OUTLET_DEMAND_DEFICIT_K -> demand
     ctx.metadata = {"target_temp_adjusted": 22.9}
     assert cycle_routes._calm_conditions(ctx) is False
+
+
+from src import config  # noqa: E402
+
+
+class TestOutletBoundsAfterBlocking:
+    """The published outlet stays inside the configured absolute bounds."""
+
+    @staticmethod
+    def _ctx(**overrides):
+        from types import SimpleNamespace
+
+        ctx = SimpleNamespace(
+            actual_outlet_temp=48.0,
+            final_temp=29.0,
+            effective_shadow_mode=False,
+            state={
+                "last_final_temp": 29.6,
+                "last_blocking_reasons": [config.DHW_STATUS_ENTITY_ID],
+                "last_target_indoor_temp": 22.3,
+            },
+            climate_mode="heating",
+            prediction_indoor_temp=22.2,
+            actual_indoor=22.2,
+            target_indoor_temp=22.3,
+            metadata={"target_temp_adjusted": 22.3},
+            features_dict={"indoor_temp_delta_60m": -0.02},
+        )
+        for key, value in overrides.items():
+            setattr(ctx, key, value)
+        return ctx
+
+    def test_hot_dhw_supply_is_not_used_as_baseline(self, monkeypatch):
+        from src import cycle_routes
+
+        monkeypatch.setattr(config, "get_outlet_bounds", lambda mode: (20.0, 35.0))
+        ctx = self._ctx()
+        cycle_routes.step_gradual_control(ctx)
+        assert ctx.final_temp == pytest.approx(29.0)
+
+    def test_in_range_post_dhw_supply_is_still_the_baseline(self, monkeypatch):
+        from src import cycle_routes
+
+        monkeypatch.setattr(config, "get_outlet_bounds", lambda mode: (20.0, 35.0))
+        monkeypatch.setattr(config, "MAX_TEMP_CHANGE_PER_CYCLE", 2.0)
+        monkeypatch.setattr(config, "OUTLET_CALM_SLEW_K", 1.0)
+        ctx = self._ctx(actual_outlet_temp=31.5)
+        cycle_routes.step_gradual_control(ctx)
+        assert ctx.final_temp == pytest.approx(30.5)
+
+    @pytest.mark.parametrize("mode, value, expected", [
+        ("heating", 47.0, 35.0),
+        ("heating", 12.0, 20.0),
+        ("heating", 28.4, 28.4),
+        ("cooling", 15.0, 17.0),
+        # Cooling RECOVERY publishes the inlet temperature to keep the heat
+        # pump off; it must not be pulled down to the cooling maximum.
+        ("cooling", 27.0, 27.0),
+    ])
+    def test_final_clamp(self, monkeypatch, mode, value, expected):
+        from src import cycle_routes
+
+        bounds = {"heating": (20.0, 35.0), "cooling": (17.0, 26.0)}
+        monkeypatch.setattr(config, "get_outlet_bounds", lambda m: bounds[m])
+        ctx = self._ctx(climate_mode=mode, final_temp=value)
+        cycle_routes.step_clamp_outlet(ctx)
+        assert ctx.final_temp == pytest.approx(expected)
+
+    def test_clamp_runs_before_publishing(self, monkeypatch):
+        from src import cycle_routes
+
+        calls = []
+        for name in (
+            "step_dynamic_trajectory", "step_heating_obs_buffer",
+            "step_trajectory_bias_begin", "step_prediction",
+            "step_gradual_control", "step_ema_smoothing",
+            "step_setpoint_hold", "step_clamp_outlet", "step_update_ha",
+            "step_trajectory_bias_end", "step_log_metrics",
+            "step_update_ml_state_sensor", "step_shadow_comparison",
+            "step_save_state", "step_publish_auxiliary_sensors",
+        ):
+            monkeypatch.setattr(
+                cycle_routes, name,
+                lambda ctx, _n=name: calls.append(_n),
+            )
+        monkeypatch.setattr(cycle_routes, "_clear_trajectory_bias", lambda ctx: None)
+        from types import SimpleNamespace
+
+        cycle_routes._run_active_control_steps(
+            SimpleNamespace(climate_mode="heating")
+        )
+        assert calls.index("step_setpoint_hold") < calls.index(
+            "step_clamp_outlet"
+        ) < calls.index("step_update_ha")
