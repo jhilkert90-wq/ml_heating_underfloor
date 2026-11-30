@@ -459,13 +459,13 @@ def convert_addon_to_env(config):
             config.get('two_node_horizon_hours', 12)
         ),
         'TWO_NODE_DISTURBANCE_SIGMA_KW': str(
-            config.get('two_node_disturbance_sigma_kw', 0.01)
+            config.get('two_node_disturbance_sigma_kw', 0.001)
         ),
         'TWO_NODE_CASCADE_KP': str(
             config.get('two_node_cascade_kp', 2.0)
         ),
         'TWO_NODE_CASCADE_TI_HOURS': str(
-            config.get('two_node_cascade_ti_hours', 12.0)
+            config.get('two_node_cascade_ti_hours', 0.0)
         ),
         'TWO_NODE_CASCADE_SLAB_HOURS': str(
             config.get('two_node_cascade_slab_hours', 2.5)

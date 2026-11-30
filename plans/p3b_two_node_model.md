@@ -12,6 +12,19 @@ Heizkreis-Durchfluss) trifft die Realität 4–5× genauer. Umsetzung in Phasen 
 3. Erst nach Auswertung der Shadow-Daten wird über `apply` und das Regelprinzip entschieden.
 4. Spätere Phase: nächtliche, geprüfte Parameter-Nachführung aus einem internen Datenpuffer.
 
+## Umsetzungsstand
+- Phase 0–4 umgesetzt (Shadow-Modus inkl. Sensoren und Log, siehe docs/TWO_NODE_MODEL.md).
+- Abweichungen vom Plan nach Replay mit den CSV-Daten (25.–30.11.):
+  - Störgröße passt sich langsam an (`two_node_disturbance_sigma_kw` 0,001): schnellere
+    Werte verschlechterten die 4-h-Vorhersage (0,099 statt 0,085 K).
+  - Kaskade C ohne I-Anteil (Ti = 0): im Shadow integriert ein I-Anteil Fehler des echten
+    Reglers auf (lief auf −2 K Estrich-Soll weg); die Störgröße übernimmt den Offset-Ausgleich.
+  - Vorsteuerung von C nur über 2 × Estrichzeit (5 h), sonst senkt die Mittagssonne den
+    Estrich-Soll schon in der Nacht.
+  - Startparameter = Ausgabe von `scripts/fit_two_node_from_csv.py` (leicht andere Werte als
+    in der Analyse, s. Tabelle unten = Analysewerte).
+- Phase 5 (Auswertung nach 2 Wochen): `scripts/analyze_two_node_shadow.py`.
+
 ## Kontext / Befunde (externe Analyse, 1.10.–30.11.2026)
 - 10-min-Raster, UTC, Fit 1.10.–10.11., Validierung 10.–30.11., Vorhersage 1–8 h mit realem Vorlauf.
 - MAE Validierung (K) bei 1 h / 4 h / 8 h:

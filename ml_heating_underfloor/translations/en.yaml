@@ -825,13 +825,13 @@ configuration:
     description: 'Horizon of the long-horizon controller (B) and the shadow predictions.'
   two_node_disturbance_sigma_kw:
     name: '[Two-Node] Disturbance adaptation (kW)'
-    description: 'Per-cycle random-walk standard deviation of the estimated unexplained heat (0 = off).'
+    description: 'Per-cycle random-walk standard deviation of the estimated unexplained heat (0 = off). Default 0.001: adapts over days, faster settings made the Nov 2026 predictions worse.'
   two_node_cascade_kp:
     name: '[Two-Node] Cascade P gain (K/K)'
     description: 'Screed target change per K room deviation in the cascade controller (C).'
   two_node_cascade_ti_hours:
     name: '[Two-Node] Cascade integral time (h)'
-    description: 'Integral time of the outer cascade loop (C).'
+    description: 'Integral time of the outer cascade loop (C). 0 = no integral action (default): the observer disturbance estimate removes steady offsets, and in shadow operation an integrator would wind up on errors of the real controller.'
   two_node_cascade_slab_hours:
     name: '[Two-Node] Cascade screed time (h)'
     description: 'Time in which the inner loop moves the screed to its target (C).'

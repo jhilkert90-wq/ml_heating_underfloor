@@ -122,6 +122,7 @@ EXTRA_OPERATIONAL_KEYS = frozenset(
         "setpoint_hold_cycles_remaining",
         "last_computed_temp",
         "trajectory_bias",
+        "two_node",
     }
 )
 

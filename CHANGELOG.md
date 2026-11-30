@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Two-node room + screed model (P3b), shadow mode** (`two_node_mode: off | shadow`, see docs/TWO_NODE_MODEL.md): screed observer in every cycle (Kalman filter driven by the measured thermal power, also in blocking/grace/idle cycles), P3b predictions next to the legacy trajectory, controller variants B (12 h horizon) and C (screed cascade), `two_node_log.jsonl` next to the unified state file and `sensor.ml_heating_two_node_*` sensors. Control is not changed.
+- `scripts/fit_two_node_from_csv.py` (identification from the CSV exports) and `scripts/analyze_two_node_shadow.py` (evaluation of the shadow log).
+- Option `sun_protection_entity`.
+
 ### Fixed
 - **Outlet reference band**: the base-curve reference now uses the same physics as the trajectory simulation (effective floor temperature = outlet − ΔT_floor/2, learned trajectory level bias included). Before, the reference sat ΔT_floor/2 (1.4–2.4 K on cold nights) too low and the ±2 K band capped the outlet below the required value.
 - **Outlet bounds**: the published outlet is clamped to `clamp_min_abs`/`clamp_max_abs` after gradual control, EMA and setpoint hold (cooling: lower bound only, so the RECOVERY gate can still publish the inlet temperature). After a DHW blockade a supply temperature outside the bounds is no longer used as the gradual-control baseline (previously e.g. 47 °C could be published).

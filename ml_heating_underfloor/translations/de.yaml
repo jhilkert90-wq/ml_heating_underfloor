@@ -742,13 +742,13 @@ configuration:
     description: 'Horizont des Reglers mit langem Horizont (B) und der Shadow-Vorhersagen.'
   two_node_disturbance_sigma_kw:
     name: '[Zwei-Knoten] Störgrößen-Anpassung (kW)'
-    description: 'Standardabweichung je Zyklus der geschätzten unerklärten Wärme (0 = aus).'
+    description: 'Standardabweichung je Zyklus der geschätzten unerklärten Wärme (0 = aus). Standard 0.001: passt sich über Tage an; schnellere Werte haben die Vorhersagen im Nov 2026 verschlechtert.'
   two_node_cascade_kp:
     name: '[Zwei-Knoten] Kaskade P-Anteil (K/K)'
     description: 'Änderung des Estrich-Solls je K Raumabweichung im Kaskadenregler (C).'
   two_node_cascade_ti_hours:
     name: '[Zwei-Knoten] Kaskade Nachstellzeit (h)'
-    description: 'Nachstellzeit des äußeren Kaskadenkreises (C).'
+    description: 'Nachstellzeit des äußeren Kaskadenkreises (C). 0 = kein I-Anteil (Standard): die Störgrößen-Schätzung des Beobachters gleicht bleibende Abweichungen aus, und im Shadow-Betrieb würde ein Integrator auf Fehlern des echten Reglers aufintegrieren.'
   two_node_cascade_slab_hours:
     name: '[Zwei-Knoten] Kaskade Estrichzeit (h)'
     description: 'Zeit, in der der innere Kreis den Estrich auf sein Soll bringt (C).'

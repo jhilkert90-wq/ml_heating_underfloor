@@ -751,6 +751,133 @@ def step_trajectory_bias_observe(ctx: CycleContext, hp_on: bool) -> None:
         logging.warning("Trajectory bias observation failed", exc_info=True)
 
 
+TWO_NODE_SENSORS = {
+    "slab": "sensor.ml_heating_two_node_slab_temp",
+    "pred": "sensor.ml_heating_two_node_predicted_indoor",
+    "b": "sensor.ml_heating_two_node_outlet_long_horizon",
+    "c": "sensor.ml_heating_two_node_outlet_cascade",
+    "mae": "sensor.ml_heating_two_node_mae",
+}
+
+
+def _publish_two_node(ctx: CycleContext, key: str, value, attrs: dict) -> None:
+    if value is None:
+        return
+    entity = get_shadow_output_entity_id(TWO_NODE_SENSORS[key])
+    attributes = get_sensor_attributes(entity)
+    attributes.update(attrs)
+    attributes["last_updated"] = datetime.now(timezone.utc).isoformat()
+    ctx.ha_client.set_state(entity, float(value), attributes, round_digits=None)
+
+
+def _two_node_runtime(ctx: CycleContext):
+    from .two_node_shadow import get_runtime
+    from .unified_thermal_state import get_thermal_state_manager
+
+    return get_runtime(ctx.state_manager or get_thermal_state_manager())
+
+
+def step_two_node_observe(ctx: CycleContext) -> None:
+    """Two-node shadow: update the screed observer (every route, every cycle).
+
+    Reads its inputs straight from Home Assistant, so blocking and grace cycles
+    (no features) keep the observer and the resolution of due predictions
+    continuous.  Never changes control.
+    """
+    from . import two_node_shadow as tns
+
+    if not tns.enabled(ctx.climate_mode):
+        return
+    try:
+        runtime = _two_node_runtime(ctx)
+        m = tns.read_measurement(ctx.ha_client, ctx.all_states)
+        ctx.two_node_measurement = m
+        p = tns.params_from_config(m.flow_lpm)
+        info = runtime.observe(ctx.cycle_start_time, m, p)
+        runtime.resolve(ctx.cycle_start_time)
+        runtime.persist()
+        x = runtime.state.get("x")
+        if x is not None:
+            acc = runtime.accuracy()
+            _publish_two_node(ctx, "slab", round(x[1], 2), {
+                "room_estimate": round(x[0], 3),
+                "disturbance_kw": round(x[2], 4),
+                "screed_measured": info.get("screed_measured"),
+                "observer_status": info.get("status"),
+                "return_temp": m.inlet,
+                "heat_into_floor_kw": m.power_kw,
+                "dhw": m.dhw,
+                "mode": "shadow",
+            })
+            if acc.get("mae_p3b_4h") is not None:
+                _publish_two_node(ctx, "mae", acc["mae_p3b_4h"], acc)
+        logging.debug("Two-node observer: %s state=%s", info, x)
+    except Exception:
+        logging.warning("Two-node observer step failed", exc_info=True)
+
+
+def step_two_node_shadow(ctx: CycleContext) -> None:
+    """Two-node shadow: predictions and controller variants B / C (log only)."""
+    from . import two_node_shadow as tns
+
+    if not tns.enabled(ctx.climate_mode) or ctx.climate_mode != "heating":
+        return
+    try:
+        runtime = _two_node_runtime(ctx)
+        m = ctx.two_node_measurement or tns.read_measurement(
+            ctx.ha_client, ctx.all_states
+        )
+        p = tns.params_from_config(m.flow_lpm)
+        published = (
+            ctx.applied_outlet_temp
+            if ctx.applied_outlet_temp is not None else ctx.final_temp
+        )
+        target = ctx.target_indoor_temp
+        if isinstance(ctx.metadata, dict):
+            target = ctx.metadata.get("target_temp_adjusted", target)
+        legacy_sim = None
+        bias_sim = getattr(ctx.wrapper, "_bias_sim", None)
+        if isinstance(bias_sim, dict) and callable(bias_sim.get("simulate")):
+            used = 0.0
+            if config.TRAJECTORY_BIAS_MODE == "apply":
+                from .trajectory_bias import get_tracker
+
+                used = get_tracker(ctx.state_manager).delta_used()
+            legacy_sim = lambda o, _s=bias_sim["simulate"], _b=used: _s(o, _b)  # noqa: E731
+        row = runtime.plan(
+            ctx.cycle_start_time, m, p, ctx.features_dict or {},
+            _safe_float(published), _safe_float(target), legacy_sim,
+            config.get_outlet_bounds("heating"),
+        )
+        runtime.persist()
+        if row.get("type") != "cycle":
+            return
+        a, b, c = row.get("A") or {}, row["B"], row["C"]
+        pred4 = (a.get("pred") or {}).get("4") or {}
+        _publish_two_node(ctx, "pred", pred4.get("p3b"), {
+            "outlet": a.get("outlet"), "target": row["target"],
+            "legacy_4h": pred4.get("legacy"),
+            "predictions": a.get("pred"), "min": a.get("min"), "max": a.get("max"),
+            "horizon_end": a.get("end"), "horizon_h": row["horizon_h"],
+        })
+        _publish_two_node(ctx, "b", b["outlet"], {
+            "comfort_cost_k2h": b["cost"], "rt_4h": b["rt_4h"], "min": b["min"],
+            "max": b["max"], "horizon_end": b["end"], "published_outlet": a.get("outlet"),
+        })
+        _publish_two_node(ctx, "c", c["outlet"], {
+            k: v for k, v in c.items() if k != "outlet"
+        } | {"published_outlet": a.get("outlet")})
+        logging.info(
+            "🧱 Two-node shadow: published %s°C → P3b RT+4h %s (legacy %s) | "
+            "B %.1f°C | C %.1f°C (screed %.2f→%.2f, %s kW)",
+            a.get("outlet"), pred4.get("p3b"), pred4.get("legacy"),
+            b["outlet"], c["outlet"], row["state"]["screed"], c["slab_target"],
+            c["power_kw"],
+        )
+    except Exception:
+        logging.warning("Two-node shadow step failed", exc_info=True)
+
+
 def _safe_float(value):
     try:
         out = float(value)
@@ -1814,6 +1941,7 @@ def run_blocking_route(ctx: CycleContext) -> None:
     """
     logging.info("Blocking process active (DHW/Defrost), skipping.")
     step_record_building_sample(ctx)
+    step_two_node_observe(ctx)
     try:
         heating_state_entity_id = get_shadow_output_entity_id(
             "sensor.ml_heating_state"
@@ -1872,6 +2000,7 @@ def run_grace_period_route(ctx: CycleContext) -> None:
     """
     logging.info("⏳ Grace period active - Passive learning mode")
     step_record_building_sample(ctx)
+    step_two_node_observe(ctx)
 
     preserved_target = ctx.state.get("last_final_temp")
     if preserved_target is None:
@@ -1916,6 +2045,7 @@ def _run_active_control_steps(ctx: CycleContext) -> None:
         step_clamp_outlet(ctx)
         step_update_ha(ctx)
         step_trajectory_bias_end(ctx)
+        step_two_node_shadow(ctx)
     finally:
         _clear_trajectory_bias(ctx)
     step_log_metrics(ctx)
@@ -1946,6 +2076,7 @@ def run_idle_route(ctx: CycleContext) -> None:
     ctx.climate_mode = active_mode
 
     step_record_building_sample(ctx)
+    step_two_node_observe(ctx)
     if active_mode == "cooling":
         step_apply_cooling_target(ctx)
     step_determine_prediction_indoor(ctx)
@@ -2048,6 +2179,7 @@ def run_heating_route(ctx: CycleContext) -> None:
         return
 
     step_record_building_sample(ctx)
+    step_two_node_observe(ctx)
     step_determine_prediction_indoor(ctx)
 
     if not step_build_features(ctx):
