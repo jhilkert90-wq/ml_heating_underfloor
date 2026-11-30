@@ -453,6 +453,25 @@ options:
   # Minimum time between two fitted 1 h windows in hours (1.0 = no overlap,
   # one fit per hour; 0.5 = two fits per hour, faster adaptation).
   trajectory_bias_fit_spacing_h: 0.5
+  # Two-node room + screed model (P3b): off | shadow (log + sensors only).
+  two_node_mode: "off"
+  two_node_cr: 24.4607
+  two_node_cs: 4.2857
+  two_node_r: 1.1068
+  two_node_u: 0.1307
+  two_node_gpv: 0.7783
+  two_node_bl: 0.3819
+  two_node_gfp: 1.1828
+  two_node_q0: 0.1521
+  two_node_s0: 0.4722
+  two_node_eta: 1.0
+  two_node_flow_lpm: 13.2
+  two_node_horizon_hours: 12
+  two_node_disturbance_sigma_kw: 0.001
+  two_node_cascade_kp: 2.0
+  two_node_cascade_ti_hours: 0.0
+  two_node_cascade_slab_hours: 2.5
+  sun_protection_entity: ""
 
   # === Shadow Mode Configuration ===
   # When enabled, ML runs as a dedicated shadow deployment without affecting
@@ -1130,6 +1149,24 @@ schema:
   trajectory_bias_cap_k: "float(0.0,5.0)"
   trajectory_bias_min_samples: "int(1,24)"
   trajectory_bias_fit_spacing_h: "float(0.1,1.0)?"
+  two_node_mode: "list(off|shadow)"
+  two_node_cr: "float(0.5,200.0)?"
+  two_node_cs: "float(0.2,100.0)?"
+  two_node_r: "float(0.05,10.0)?"
+  two_node_u: "float(0.01,1.0)?"
+  two_node_gpv: "float(0.0,5.0)?"
+  two_node_bl: "float(0.0,1.0)?"
+  two_node_gfp: "float(0.0,15.0)?"
+  two_node_q0: "float(-3.0,3.0)?"
+  two_node_s0: "float(-5.0,5.0)?"
+  two_node_eta: "float(0.05,1.0)?"
+  two_node_flow_lpm: "float(1.0,100.0)?"
+  two_node_horizon_hours: "int(2,24)?"
+  two_node_disturbance_sigma_kw: "float(0.0,1.0)?"
+  two_node_cascade_kp: "float(0.0,20.0)?"
+  two_node_cascade_ti_hours: "float(0.0,200.0)?"
+  two_node_cascade_slab_hours: "float(0.5,12.0)?"
+  sun_protection_entity: "str?"
   # Shadow Mode
   shadow_mode: "bool"
   ml_heating_control_entity: "str"

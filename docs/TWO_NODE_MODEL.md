@@ -1,0 +1,101 @@
+# Two-node room + screed model (P3b) – shadow mode
+
+The legacy trajectory model reacts about seven times faster than an
+underfloor-heated house with a heavy screed (supply +2 K → room +0.2 K after
+~1.2 h in the model, ~8 h in reality).  The two-node model describes the house
+with two heat stores and is identified from measured data:
+
+```
+Cs·dTs/dt = P − (Ts − Tr)/R
+Cr·dTr/dt = (Ts − Tr)/R − U·(Tr − Ta) + gpv·PV·(1 − bl·sun_protection) + gfp·fireplace + q0 + q_dist
+P (planning) = eta · flow · cp · max(0, supply − Ts)      (capped at heat_forecast_max_heating_kw)
+P (observer) = measured thermal power (DHW → 0, defrost negative)
+```
+
+Implementation: `src/two_node_model.py` (maths), `src/two_node_shadow.py`
+(runtime), steps `step_two_node_observe` / `step_two_node_shadow` in
+`src/cycle_routes.py`.
+
+## Switch
+
+`two_node_mode: off | shadow` (default `off`).  In `shadow` nothing that is
+sent to the heat pump changes.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `two_node_cr`, `two_node_cs` | 24.46 / 4.29 kWh/K | room / screed heat capacity |
+| `two_node_r` | 1.107 K/kW | screed → room resistance |
+| `two_node_u` | 0.131 kW/K | heat loss |
+| `two_node_gpv`, `two_node_bl` | 0.778 kW/kW, 0.382 | PV heat gain, share removed by sun protection |
+| `two_node_gfp`, `two_node_q0` | 1.18 kW, 0.152 kW | fireplace heat, internal gains |
+| `two_node_s0`, `two_node_eta` | 0.47 K, 1.0 | screed − return temperature, loop effectiveness |
+| `two_node_flow_lpm` | 13.2 | heating circuit flow if `flow_rate_entity` is unavailable |
+| `two_node_horizon_hours` | 12 | horizon of predictions / controller B |
+| `two_node_disturbance_sigma_kw` | 0.001 | adaptation of the unexplained heat (slow, over days) |
+| `two_node_cascade_kp` | 2.0 K/K | controller C: screed target per K room deviation |
+| `two_node_cascade_ti_hours` | 0 (off) | controller C integral time (see below) |
+| `two_node_cascade_slab_hours` | 2.5 h | controller C: time to move the screed to its target |
+| `sun_protection_entity` | – | binary sensor, on while the blinds are down |
+
+Defaults are the output of `scripts/fit_two_node_from_csv.py` on 1 Oct – 30 Nov
+2026 data (validation 10–30 Nov: MAE 0.039 / 0.097 / 0.139 K after 1 / 4 / 8 h).
+
+## What runs in shadow mode
+
+* **Observer – every cycle, including blocking, grace and idle cycles.**
+  Kalman filter on room, screed and unexplained heat.  Inputs are read
+  directly from Home Assistant (thermal power, room, outdoor, supply, return,
+  PV, DHW, fireplace, sun protection), using the real time since the previous
+  update.  The return temperature measures the screed while the floor is
+  heated.  A pause > 2 h restarts the observer.
+* **Predictions – heating cycles.**  Room temperature after 1/2/4/8 h for the
+  published outlet with the P3b model (with and without the disturbance
+  estimate) and with the legacy trajectory (up to its own horizon).  They are
+  resolved against measurements later.
+* **Controller B – long horizon.**  Constant outlet (0.1 K grid) with the
+  smallest comfort-band violation (±0.1 K) over the horizon, using the
+  outdoor and PV forecasts.
+* **Controller C – screed cascade.**  Screed target = steady state for the
+  target room temperature (outdoor / PV / disturbance averaged over the next
+  2 × `two_node_cascade_slab_hours`) + Kp · room deviation; outlet = screed
+  + power needed to reach that screed target in `two_node_cascade_slab_hours`.
+  The integral part is off by default: the observer disturbance already
+  removes steady offsets, and in shadow operation an integrator would wind up
+  on errors of the real controller that C cannot influence.
+
+## Outputs
+
+* `two_node_log.jsonl` in the same folder as `unified_thermal_state.json`
+  (rotated to `.1` above 20 MB): one `cycle` row per heating cycle (inputs,
+  observer state, predictions, B, C) and one `resolved` row per resolved
+  prediction.
+* Observer state in `operational_state.two_node` of the unified state file.
+* Sensors:
+  * `sensor.ml_heating_two_node_slab_temp` – estimated screed temperature
+    (attributes: room estimate, disturbance, return, heat into the floor)
+  * `sensor.ml_heating_two_node_predicted_indoor` – P3b room temperature in
+    4 h for the published outlet (attributes: all leads, legacy prediction)
+  * `sensor.ml_heating_two_node_outlet_long_horizon` – controller B
+  * `sensor.ml_heating_two_node_outlet_cascade` – controller C
+  * `sensor.ml_heating_two_node_mae` – rolling 48 h MAE after 4 h
+    (attributes: all leads, P3b and legacy)
+
+## Refitting from CSV exports
+
+```
+python scripts/fit_two_node_from_csv.py --sensors sensordaten.csv --rooms RT.csv \
+    --pv history_pv.csv --start 2026-10-01 --split 2026-11-10 --out-dir out/
+```
+
+Writes `two_node_params.json` (add-on option names) and a report.  Data rules
+(UTC, end-of-hour PV statistics, DHW / defrost / fireplace handling, room
+temperature formula) are documented in the script.
+
+## Evaluating the shadow data
+
+```
+python scripts/analyze_two_node_shadow.py /config/ml_heating/two_node_log.jsonl --since 2026-12-01
+```
+
+Prints the prediction error per lead and day/night for P3b and the legacy
+model, and how far B and C deviate from the published outlet.

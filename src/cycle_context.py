@@ -48,6 +48,8 @@ class CycleContext:
     actual_outlet_temp: float | None = None
     avg_other_rooms_temp: float | None = None
     fireplace_on: bool = False
+    # two-node shadow: measurement read by the observer this cycle
+    two_node_measurement: Any = None
     outdoor_temp: float | None = None
     owm_temp: float | None = None
     prediction_indoor_temp: float | None = None

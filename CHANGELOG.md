@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Two-node room + screed model (P3b), shadow mode** (`two_node_mode: off | shadow`, see docs/TWO_NODE_MODEL.md): screed observer in every cycle (Kalman filter driven by the measured thermal power, also in blocking/grace/idle cycles), P3b predictions next to the legacy trajectory, controller variants B (12 h horizon) and C (screed cascade), `two_node_log.jsonl` next to the unified state file and `sensor.ml_heating_two_node_*` sensors. Control is not changed.
+- `scripts/fit_two_node_from_csv.py` (identification from the CSV exports) and `scripts/analyze_two_node_shadow.py` (evaluation of the shadow log).
+- Option `sun_protection_entity`.
+
 ## [0.2.0] - 2026-02-10
 
 ### Added
