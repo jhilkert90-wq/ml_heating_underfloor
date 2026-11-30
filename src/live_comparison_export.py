@@ -31,6 +31,9 @@ _MAX_BLOCK_CHARS = 8_000_000
 _TIMEOUT_SECONDS = 300
 _LOG_FORMAT = "%(asctime)s - %(levelname)s - %(message)s"
 _ROOT = Path(__file__).resolve().parents[1]
+# validation.compare_trajectory_control.PROFILE_MISMATCH_EXIT (not imported:
+# that module patches config and must stay out of the live process)
+_PROFILE_MISMATCH_EXIT = 3
 
 
 def _enabled() -> bool:
@@ -49,6 +52,7 @@ class LiveComparisonExporter(logging.Handler):
         self._overflow = False
         self._busy = threading.Event()
         self._warned_no_debug = False
+        self._disabled = False
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -68,7 +72,7 @@ class LiveComparisonExporter(logging.Handler):
             pass
 
     def _dispatch(self) -> None:
-        if not self._in_cycle or self._overflow or not self._lines:
+        if self._disabled or not self._in_cycle or self._overflow or not self._lines:
             return
         if len(self._lines) < 5 and not self._warned_no_debug:
             self._warned_no_debug = True
@@ -102,7 +106,18 @@ class LiveComparisonExporter(logging.Handler):
                 cwd=_ROOT, timeout=_TIMEOUT_SECONDS,
                 preexec_fn=(lambda: os.nice(10)) if hasattr(os, "nice") else None,
             )
-            if result.returncode != 0:
+            if result.returncode == _PROFILE_MISMATCH_EXIT:
+                # Permanent for this configuration: say so once and stop
+                # spawning a replay process every cycle.
+                self._disabled = True
+                log.info(
+                    "Live comparison export disabled until restart: the "
+                    "configured trajectory search differs from the offline "
+                    "comparison profile (%s). Set trajectory_comparison_export: "
+                    "false to silence this.",
+                    (result.stderr or "").strip()[-300:],
+                )
+            elif result.returncode != 0:
                 log.warning(
                     "Live comparison export failed (rc=%s): %s",
                     result.returncode, (result.stderr or "")[-500:],

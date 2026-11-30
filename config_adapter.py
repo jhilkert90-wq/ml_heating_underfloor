@@ -419,6 +419,9 @@ def convert_addon_to_env(config):
         'TRAJECTORY_BIAS_FIT_SPACING_H': str(
             config.get('trajectory_bias_fit_spacing_h', 0.5)
         ),
+        'TRAJECTORY_COMPARISON_EXPORT': str(
+            config.get('trajectory_comparison_export', True)
+        ).lower(),
         'TWO_NODE_MODE': str(
             config.get('two_node_mode', 'off')
         ),

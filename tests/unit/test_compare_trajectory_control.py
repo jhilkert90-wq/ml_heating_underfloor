@@ -224,3 +224,38 @@ def test_cli_saves_reports_and_log_beside_state_unless_output_is_explicit(
     assert state_file.read_text(encoding="utf-8") == original
     if explicit_output:
         assert not (state_dir / "trajectory_control_comparison.csv").exists()
+
+
+def test_profile_mismatch_is_its_own_error():
+    from validation import compare_trajectory_control as ctc
+
+    log = (
+        "2026-11-30 15:25:00,706 - DEBUG - 🔄 CYCLE 33 START: 15:25:00\n"
+        "2026-11-30 15:25:00,800 - DEBUG - 🔍 Binary search features: inlet_temp=25.0, "
+        "delta_t_floor=2.9, indoor_temp_delta_60m=-0.01, horizon=4.0h, "
+        "objective=early_comfort_plus_horizon, early_steps=1\n"
+    )
+    import pytest
+    with pytest.raises(ctc.ProfileMismatch):
+        ctc.parse_log(log)
+    assert issubclass(ctc.ProfileMismatch, ValueError)
+
+
+def test_live_exporter_stops_after_profile_mismatch(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+    from src import live_comparison_export as lce
+
+    calls = []
+
+    def fake_run(*args, **kwargs):
+        calls.append(1)
+        return SimpleNamespace(returncode=lce._PROFILE_MISMATCH_EXIT, stderr="profile")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    exporter = lce.LiveComparisonExporter()
+    exporter._run("block")
+    assert exporter._disabled and len(calls) == 1
+    exporter._in_cycle, exporter._lines = True, ["x"] * 10
+    exporter._dispatch()          # no new replay process
+    assert len(calls) == 1

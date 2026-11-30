@@ -784,6 +784,9 @@ configuration:
   trajectory_bias_fit_spacing_h:
     name: '[Trajectory] Level Bias Fit Spacing (h)'
     description: 'Minimum time between the starts of two fitted 1 h-ahead windows. 1.0 = no overlap (one fit per hour), 0.5 = two fits per hour for faster adaptation. Default: 0.5.'
+  trajectory_comparison_export:
+    name: '[Advanced] Live Trajectory Comparison Export'
+    description: 'Developer tool: replays every cycle in a separate low-priority process against a fixed offline comparison profile and writes comparison files next to the unified state file. Stops by itself (one info line) when the configured search settings differ from that profile. Default: true.'
   two_node_mode:
     name: '[Two-Node] Mode'
     description: 'Two-node room + screed model (P3b). off = disabled, shadow = observer, predictions and the controller variants long horizon (B) and screed cascade (C) run every cycle and are logged (two_node_log.jsonl next to the unified state file) and published as sensors, without changing control. Default: off.'
