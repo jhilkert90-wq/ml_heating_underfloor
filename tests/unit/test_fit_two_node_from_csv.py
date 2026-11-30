@@ -102,7 +102,7 @@ def test_grid_rules(tmp_path):
     in_defrost = pd.to_datetime(sens.time).between(
         defrost_end - pd.Timedelta("10min"), defrost_end, inclusive="right")
     sens.loc[in_defrost, ["Pth", "Pth_H"]] = -4000.0
-    sens.loc[sens.index[320], "BT53"] = 45.0
+    sens.loc[sens.index[320], "BT53"] = 60.0
     g = fitmod.build_grid(*_write(tmp_path, rt, sens, pv), "2026-10-01T12:00")
     stamp = lambda i: pd.Timestamp(sens.time[i]).ceil("10min")  # noqa: E731
     assert g.loc[stamp(300), "dhw"] > 0 and g.loc[stamp(300), "P"] < 5.0  # DHW row adds no screed heat
