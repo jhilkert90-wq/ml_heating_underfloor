@@ -49,23 +49,45 @@ def reference_outlet(
     outlet_effectiveness: float,
     lower: float,
     upper: float,
+    delta_t_floor: float = 0.0,
+    eq_bias_k: float = 0.0,
 ) -> Optional[float]:
-    """Learned base-curve outlet clamped to the active search bounds."""
+    """Learned base-curve outlet clamped to the active search bounds.
+
+    The trajectory simulation does not heat the room with the supply
+    temperature itself but with the mean loop water temperature
+    ``(outlet + T_slab) / 2``.  In steady state the slab (return) settles at
+    ``outlet - delta_t_floor``, so the effective temperature is
+    ``outlet - delta_t_floor / 2``.  The learned level offset ``eq_bias_k`` is
+    added to the simulated equilibrium as well.  Both are applied here so the
+    reference is the steady-state outlet of the *same* model the search uses;
+    without them the reference sits ``delta_t_floor / 2`` (plus bias) too low
+    and the band caps the outlet below the physically required value.
+    """
     try:
-        ref = base_outlet_temp(
+        half_spread = max(0.0, float(delta_t_floor or 0.0)) / 2.0
+        bias = float(eq_bias_k or 0.0)
+        if not (math.isfinite(half_spread) and math.isfinite(bias)):
+            half_spread, bias = 0.0, 0.0
+        effective = base_outlet_temp(
             float(outdoor_temp),
-            float(target_indoor),
+            float(target_indoor) - bias,
             float(heat_loss_coefficient),
             float(outlet_effectiveness),
         )
     except (TypeError, ValueError):
         return None
-    if ref is None or not math.isfinite(ref):
-        LOGGER.debug("Reference outlet unavailable (base curve returned %s)", ref)
+    if effective is None or not math.isfinite(effective):
+        LOGGER.debug(
+            "Reference outlet unavailable (base curve returned %s)", effective
+        )
         return None
+    ref = effective + half_spread
     clamped = min(upper, max(lower, ref))
     LOGGER.debug(
-        "Reference outlet %.2f C (base %.2f, bounds %.1f-%.1f)", clamped, ref, lower, upper
+        "Reference outlet %.2f C (base %.2f + half loop spread %.2f, "
+        "bias %+.2f K, bounds %.1f-%.1f)",
+        clamped, effective, half_spread, bias, lower, upper,
     )
     return clamped
 

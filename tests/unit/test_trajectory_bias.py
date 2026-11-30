@@ -63,6 +63,8 @@ def _bias_config(monkeypatch):
     monkeypatch.setattr(config, "TRAJECTORY_BIAS_CAP_K", 1.5)
     monkeypatch.setattr(config, "TRAJECTORY_BIAS_MIN_SAMPLES", 3)
     monkeypatch.setattr(config, "TRAJECTORY_BIAS_FIT_LEAD_H", 1.0)
+    # Legacy spacing (no overlap); the faster default is tested explicitly.
+    monkeypatch.setattr(config, "TRAJECTORY_BIAS_FIT_SPACING_H", 1.0)
     monkeypatch.setattr(config, "TRAJECTORY_BIAS_STALE_H", 3.0)
     monkeypatch.setattr(config, "TRAJECTORY_BIAS_DECAY_TAU_H", 12.0)
     monkeypatch.setattr(config, "TRAJECTORY_BIAS_WHATIF", True)
@@ -618,3 +620,92 @@ def test_hp_off_cooling_is_learned_only_below_target(
         assert tracker.n_fit >= 5 and tracker.delta_used() < -0.5
     else:
         assert tracker.n_fit == 0 and tracker.delta_used() == 0.0
+
+
+def test_fit_spacing_allows_two_fits_per_hour(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "TRAJECTORY_BIAS_FIT_SPACING_H", 0.5)
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager)
+    _run(tracker, SyntheticRoom(), cycles=37)  # 6 h
+    assert tracker.n_fit == 11
+
+
+def test_faster_spacing_converges_sooner(tmp_path, monkeypatch):
+    results = {}
+    for spacing in (1.0, 0.5):
+        monkeypatch.setattr(config, "TRAJECTORY_BIAS_FIT_SPACING_H", spacing)
+        manager = FakeStateManager(tmp_path / f"s{spacing}" / "state.json")
+        tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / f"{spacing}.jsonl"))
+        _run(tracker, SyntheticRoom(true_bias=-1.0), cycles=25)  # 4 h
+        results[spacing] = tracker.delta_est
+    assert results[0.5] < results[1.0] < 0.0
+
+
+def test_spacing_is_capped_at_fit_lead(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "TRAJECTORY_BIAS_FIT_SPACING_H", 5.0)
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager)
+    _run(tracker, SyntheticRoom(), cycles=37)
+    assert tracker.n_fit == 6
+
+
+def test_observe_bridges_blocking_cycles(tmp_path):
+    """Observations recorded in blocking cycles avoid the obs_gap skip."""
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager, log_path=str(tmp_path / "x.jsonl"))
+    room = SyntheticRoom()
+    now = _run(tracker, room, cycles=2)
+    for _ in range(5):  # 50 min defrost: no planning, but the room is measured
+        tracker.observe(now, room.temp, hp_on=True)
+        room.advance(28.0)
+        now += 600.0
+    _run(tracker, room, cycles=8, start=now)
+    rows = [r for r in _rows(tracker.log_path) if r["type"] == "resolved"]
+    assert rows
+    assert not any(r["skip_reason"] in ("obs_gap", "no_observation") for r in rows)
+    assert tracker.n_fit > 0
+
+
+def test_observe_ignores_missing_and_duplicate_values(tmp_path):
+    manager = FakeStateManager(tmp_path / "unified_thermal_state.json")
+    tracker = tb.TrajectoryBiasTracker(manager)
+    tracker.observe(1_000_000.0, None, hp_on=True)
+    assert tracker.state["obs"] == []
+    tracker.observe(1_000_000.0, 22.1, hp_on=False, fireplace_on=True)
+    tracker.observe(1_000_000.0, 22.2, hp_on=True)
+    assert tracker.state["obs"] == [[1_000_000.0, 22.1, 0, 1]]
+
+
+@pytest.mark.parametrize("reasons, hp_flag", [
+    (["binary_sensor.defrost_x"], 1), (["binary_sensor.dhw_x"], 0),
+])
+def test_blocking_route_records_observation(tmp_path, monkeypatch, reasons, hp_flag):
+    from src import cycle_routes
+
+    monkeypatch.setattr(
+        config, "DEFROST_STATUS_ENTITY_ID", "binary_sensor.defrost_x"
+    )
+    monkeypatch.setattr(config, "INDOOR_TEMP_ENTITY_ID", "sensor.indoor")
+    ctx, _ = _hook_ctx(tmp_path)
+    ctx.actual_indoor = None
+    ctx.blocking_reasons = reasons
+    ctx.all_states = {}
+
+    class HA:
+        def get_state(self, entity_id, all_states=None, is_binary=False):
+            return False if is_binary else "21.9"
+
+    ctx.ha_client = HA()
+    cycle_routes.step_trajectory_bias_observe(
+        ctx, hp_on=all(r == config.DEFROST_STATUS_ENTITY_ID for r in reasons)
+    )
+    obs = ctx.state_manager.operational[tb.STATE_KEY]["obs"]
+    assert obs == [[2_000_000.0, 21.9, hp_flag, 0]]
+
+
+def test_observe_hook_skips_cooling(tmp_path):
+    from src import cycle_routes
+
+    ctx, _ = _hook_ctx(tmp_path, climate_mode="cooling")
+    cycle_routes.step_trajectory_bias_observe(ctx, hp_on=True)
+    assert tb.STATE_KEY not in ctx.state_manager.operational

@@ -1727,13 +1727,22 @@ class EnhancedModelWrapper:
                         or _sens < config.OUTLET_SEARCH_MIN_SENSITIVITY
                     )
                 ):
+                    # Same physics as the trajectory: effective floor
+                    # temperature is outlet - delta_t_floor/2 and the learned
+                    # level bias shifts the equilibrium.
                     _ref = reference_outlet(
                         avg_outdoor,
                         target_indoor,
                         self.thermal_model.heat_loss_coefficient,
-                        self.thermal_model.outlet_effectiveness,
+                        self.thermal_model.get_outlet_effectiveness(
+                            avg_outdoor
+                        ),
                         active_outlet_min,
                         active_outlet_max,
+                        self.thermal_model._resolve_delta_t_floor(
+                            _dtf, climate_mode=self._climate_mode
+                        ),
+                        getattr(self.thermal_model, "eq_bias_k", 0.0),
                     )
                     if _ref is not None:
                         _demand = has_heat_demand(

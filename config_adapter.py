@@ -416,6 +416,9 @@ def convert_addon_to_env(config):
         'TRAJECTORY_BIAS_MIN_SAMPLES': str(
             config.get('trajectory_bias_min_samples', 3)
         ),
+        'TRAJECTORY_BIAS_FIT_SPACING_H': str(
+            config.get('trajectory_bias_fit_spacing_h', 0.5)
+        ),
 
         # --- Shadow Mode ---
         'SHADOW_MODE': str(config.get('shadow_mode', False)).lower(),

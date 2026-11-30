@@ -720,6 +720,37 @@ def step_trajectory_bias_blocked(ctx: CycleContext) -> None:
         logging.warning("Trajectory bias blocking mark failed", exc_info=True)
 
 
+def step_trajectory_bias_observe(ctx: CycleContext, hp_on: bool) -> None:
+    """Record the room temperature in a non-planning cycle for the bias tracker.
+
+    Blocking, grace and idle cycles skip the planning steps, so without this
+    every defrost / DHW run left a hole in the observations and the windows
+    across it could not be resolved.
+    """
+    if config.TRAJECTORY_BIAS_MODE == "off" or ctx.climate_mode == "cooling":
+        return
+    try:
+        from .trajectory_bias import get_tracker
+        from .unified_thermal_state import get_thermal_state_manager
+
+        if ctx.actual_indoor is not None:
+            # Sensor data of this cycle are loaded (idle route).
+            indoor = ctx.actual_indoor
+            fireplace = bool(ctx.fireplace_on)
+        else:
+            # Blocking / grace cycles do not fetch the sensor set.
+            indoor = _read_entity_float(ctx, config.INDOOR_TEMP_ENTITY_ID)
+            fireplace = _read_entity_flag(
+                ctx, config.FIREPLACE_STATUS_ENTITY_ID
+            )
+        manager = ctx.state_manager or get_thermal_state_manager()
+        tracker = get_tracker(manager)
+        tracker.observe(ctx.cycle_start_time, indoor, hp_on, fireplace)
+        tracker.persist()
+    except Exception:
+        logging.warning("Trajectory bias observation failed", exc_info=True)
+
+
 def _safe_float(value):
     try:
         out = float(value)
@@ -755,7 +786,18 @@ def step_gradual_control(ctx: CycleContext) -> None:
     elif last_final_temp is not None:
         baseline = last_final_temp
         if any(b in dhw_like_blockers for b in last_blocking_reasons):
-            baseline = ctx.actual_outlet_temp
+            _lo, _hi = config.get_outlet_bounds(ctx.climate_mode)
+            if _lo <= ctx.actual_outlet_temp <= _hi:
+                baseline = ctx.actual_outlet_temp
+            else:
+                # The supply still carries hot DHW water: it is no setpoint
+                # the space-heating loop ran with, so ramp from the last
+                # published value instead.
+                logging.info(
+                    "Gradual control: post-DHW supply %.1f°C outside outlet "
+                    "bounds %.1f–%.1f°C; keeping baseline %.1f°C",
+                    ctx.actual_outlet_temp, _lo, _hi, last_final_temp,
+                )
     else:
         baseline = ctx.actual_outlet_temp
 
@@ -887,6 +929,31 @@ def step_setpoint_hold(ctx: CycleContext) -> None:
             max(0, hold_duration - 1)
             if hold_enabled and setpoint_changed else 0
         )
+
+
+def step_clamp_outlet(ctx: CycleContext) -> None:
+    """Keep the published outlet inside the configured absolute bounds.
+
+    Runs after gradual control, EMA smoothing and the setpoint hold, which all
+    work relative to earlier values and can otherwise leave the range (e.g. a
+    hot DHW supply used as gradual-control baseline).  In cooling only the
+    lower bound is enforced: the cycle gate deliberately publishes the inlet
+    temperature in RECOVERY to keep the heat pump off, and lowering that to the
+    upper cooling bound could start it.
+    """
+    if ctx.final_temp is None:
+        return
+    lower, upper = config.get_outlet_bounds(ctx.climate_mode)
+    clamped = max(lower, ctx.final_temp)
+    if ctx.climate_mode != "cooling":
+        clamped = min(upper, clamped)
+    if clamped != ctx.final_temp:
+        logging.warning(
+            "🛡️ Final outlet %.1f°C outside bounds %.1f–%.1f°C (%s); "
+            "clamped to %.1f°C",
+            ctx.final_temp, lower, upper, ctx.climate_mode, clamped,
+        )
+        ctx.final_temp = clamped
 
 
 def step_update_ha(ctx: CycleContext) -> None:
@@ -1774,6 +1841,15 @@ def run_blocking_route(ctx: CycleContext) -> None:
     except Exception:
         logging.debug("Failed to write BLOCKED state to HA.", exc_info=True)
 
+    # A short defrost keeps the heating window usable (the simulation treats
+    # it as running); DHW windows are excluded via mark_blocked anyway.
+    step_trajectory_bias_observe(
+        ctx,
+        hp_on=all(
+            r == config.DEFROST_STATUS_ENTITY_ID
+            for r in (ctx.blocking_reasons or [])
+        ),
+    )
     step_trajectory_bias_blocked(ctx)
 
     # Save blocking state for next cycle
@@ -1811,6 +1887,8 @@ def run_grace_period_route(ctx: CycleContext) -> None:
     logging.info(
         "Preserving last_final_temp=%.1f°C during grace period", preserved_target
     )
+    # The heat pump resumes with the preserved outlet during grace.
+    step_trajectory_bias_observe(ctx, hp_on=True)
 
     save_state(
         state_manager=ctx.state_manager,
@@ -1835,6 +1913,7 @@ def _run_active_control_steps(ctx: CycleContext) -> None:
         step_gradual_control(ctx)
         step_ema_smoothing(ctx)
         step_setpoint_hold(ctx)
+        step_clamp_outlet(ctx)
         step_update_ha(ctx)
         step_trajectory_bias_end(ctx)
     finally:
@@ -1932,6 +2011,9 @@ def run_idle_route(ctx: CycleContext) -> None:
 
     # Log metrics (thermodynamic sensors useful even in idle)
     step_log_metrics(ctx)
+
+    # Keep the bias observations continuous while the heat pump is off.
+    step_trajectory_bias_observe(ctx, hp_on=False)
 
     # Save state so next cycle's online learning has valid features.
     # IDLE always uses the heating state manager.

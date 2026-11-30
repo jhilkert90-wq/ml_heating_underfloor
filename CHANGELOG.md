@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Outlet reference band**: the base-curve reference now uses the same physics as the trajectory simulation (effective floor temperature = outlet − ΔT_floor/2, learned trajectory level bias included). Before, the reference sat ΔT_floor/2 (1.4–2.4 K on cold nights) too low and the ±2 K band capped the outlet below the required value.
+- **Outlet bounds**: the published outlet is clamped to `clamp_min_abs`/`clamp_max_abs` after gradual control, EMA and setpoint hold (cooling: lower bound only, so the RECOVERY gate can still publish the inlet temperature). After a DHW blockade a supply temperature outside the bounds is no longer used as the gradual-control baseline (previously e.g. 47 °C could be published).
+
+### Changed
+- **Trajectory bias learning**: blocking (defrost/DHW), grace and idle cycles now record room temperatures, so defrost/DHW runs no longer leave observation gaps that drop the windows across them. New option `trajectory_bias_fit_spacing_h` (default 0.5): fitted 1 h windows may now start every 30 min instead of every 60 min, roughly halving the time to absorb a level error. Set 1.0 for the previous behaviour.
+
 ## [0.2.0] - 2026-02-10
 
 ### Added
