@@ -7,20 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- **Nightly two-node fit from Home Assistant** (`src/two_node_fit.py`, options `two_node_fit_*`, `two_node_params_source`): ingests the HA history since the last run into a persistent 10-min store, refits P3b with checks (validation, bounds, per-night step limit, heating curve, time constants) and runs the accepted "auto" parameter set in parallel to the configured one (own observer, predictions, B/C, `two_node_auto_log.jsonl`, `sensor.ml_heating_two_node_fit`). CSV exports can seed the store (`--export-grid`).
-- Shared data layer `src/two_node_data.py` for the CSV script, the HA ingest and the nightly fit.
-
-### Changed
-- Two-node observers use the mean heat into the floor over each interval from the HA history instead of holding the last reading, so defrosts between cycles are counted correctly.
-- `scripts/fit_two_node_from_csv.py` defaults to the fireplace threshold BT53 > 55 °C (switching point of the fireplace sensor).
-
-### Added
-- Two-node shadow: option `two_node_disturbance_decay_hours` (default 3 h). The estimated unexplained heat (e.g. guests) fades in predictions and controllers B/C instead of being assumed for the whole 12 h horizon; the log additionally records predictions with the disturbance held constant (`p3b_constdist`).
-
-### Fixed
-- **Live trajectory comparison export**: when the configured trajectory search differs from the fixed offline comparison profile (e.g. `trajectory_search_early_steps` ≠ 3) the replay no longer fails with a warning every cycle; it logs one info line and stops until restart. New option `trajectory_comparison_export` (default true) to switch the export off.
-
 ## [0.2.0] - 2026-02-10
 
 ### Added
