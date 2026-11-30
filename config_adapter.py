@@ -419,6 +419,60 @@ def convert_addon_to_env(config):
         'TRAJECTORY_BIAS_FIT_SPACING_H': str(
             config.get('trajectory_bias_fit_spacing_h', 0.5)
         ),
+        'TWO_NODE_MODE': str(
+            config.get('two_node_mode', 'off')
+        ),
+        'TWO_NODE_CR': str(
+            config.get('two_node_cr', 24.497)
+        ),
+        'TWO_NODE_CS': str(
+            config.get('two_node_cs', 4.666)
+        ),
+        'TWO_NODE_R': str(
+            config.get('two_node_r', 1.058)
+        ),
+        'TWO_NODE_U': str(
+            config.get('two_node_u', 0.139)
+        ),
+        'TWO_NODE_GPV': str(
+            config.get('two_node_gpv', 0.823)
+        ),
+        'TWO_NODE_BL': str(
+            config.get('two_node_bl', 0.418)
+        ),
+        'TWO_NODE_GFP': str(
+            config.get('two_node_gfp', 1.2)
+        ),
+        'TWO_NODE_Q0': str(
+            config.get('two_node_q0', 0.246)
+        ),
+        'TWO_NODE_S0': str(
+            config.get('two_node_s0', 0.534)
+        ),
+        'TWO_NODE_ETA': str(
+            config.get('two_node_eta', 1.0)
+        ),
+        'TWO_NODE_FLOW_LPM': str(
+            config.get('two_node_flow_lpm', 13.2)
+        ),
+        'TWO_NODE_HORIZON_HOURS': str(
+            config.get('two_node_horizon_hours', 12)
+        ),
+        'TWO_NODE_DISTURBANCE_SIGMA_KW': str(
+            config.get('two_node_disturbance_sigma_kw', 0.01)
+        ),
+        'TWO_NODE_CASCADE_KP': str(
+            config.get('two_node_cascade_kp', 2.0)
+        ),
+        'TWO_NODE_CASCADE_TI_HOURS': str(
+            config.get('two_node_cascade_ti_hours', 12.0)
+        ),
+        'TWO_NODE_CASCADE_SLAB_HOURS': str(
+            config.get('two_node_cascade_slab_hours', 2.5)
+        ),
+        'SUN_PROTECTION_ENTITY_ID': str(
+            config.get('sun_protection_entity', '')
+        ),
 
         # --- Shadow Mode ---
         'SHADOW_MODE': str(config.get('shadow_mode', False)).lower(),

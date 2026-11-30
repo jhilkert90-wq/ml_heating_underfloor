@@ -669,12 +669,12 @@ TRAJECTORY_BIAS_MIN_SAMPLES: int = max(
 TRAJECTORY_BIAS_FIT_LEAD_H: float = float(
     os.getenv("TRAJECTORY_BIAS_FIT_LEAD_H", "1.0")
 )
-# Without valid samples for STALE_H hours the offset decays with DECAY_TAU_H.
 # Minimum time between the starts of two fitted windows [h].  Equal to the
 # fit lead (1 h) = no overlap (one fit per hour); 0.5 = two fits per hour.
 TRAJECTORY_BIAS_FIT_SPACING_H: float = max(
     0.0, float(os.getenv("TRAJECTORY_BIAS_FIT_SPACING_H", "0.5"))
 )
+# Without valid samples for STALE_H hours the offset decays with DECAY_TAU_H.
 TRAJECTORY_BIAS_STALE_H: float = float(os.getenv("TRAJECTORY_BIAS_STALE_H", "3"))
 TRAJECTORY_BIAS_DECAY_TAU_H: float = float(
     os.getenv("TRAJECTORY_BIAS_DECAY_TAU_H", "12")
@@ -688,6 +688,31 @@ TRAJECTORY_BIAS_LOG_FILE: str = os.getenv("TRAJECTORY_BIAS_LOG_FILE", "")
 TRAJECTORY_BIAS_LOG_MAX_MB: float = float(
     os.getenv("TRAJECTORY_BIAS_LOG_MAX_MB", "20")
 )
+
+# --- Two-node room + screed model "P3b" (see src/two_node_model.py) -------
+# off: disabled | shadow: observer, predictions and controller variants run
+# and are logged / published as sensors without changing control.
+TWO_NODE_MODE: str = os.getenv("TWO_NODE_MODE", "off").lower()
+if TWO_NODE_MODE not in ("off", "shadow"):
+    TWO_NODE_MODE = "off"
+TWO_NODE_CR: float = float(os.getenv("TWO_NODE_CR", "24.497"))
+TWO_NODE_CS: float = float(os.getenv("TWO_NODE_CS", "4.666"))
+TWO_NODE_R: float = float(os.getenv("TWO_NODE_R", "1.058"))
+TWO_NODE_U: float = float(os.getenv("TWO_NODE_U", "0.139"))
+TWO_NODE_GPV: float = float(os.getenv("TWO_NODE_GPV", "0.823"))
+TWO_NODE_BL: float = float(os.getenv("TWO_NODE_BL", "0.418"))
+TWO_NODE_GFP: float = float(os.getenv("TWO_NODE_GFP", "1.2"))
+TWO_NODE_Q0: float = float(os.getenv("TWO_NODE_Q0", "0.246"))
+TWO_NODE_S0: float = float(os.getenv("TWO_NODE_S0", "0.534"))
+TWO_NODE_ETA: float = float(os.getenv("TWO_NODE_ETA", "1.0"))
+TWO_NODE_FLOW_LPM: float = float(os.getenv("TWO_NODE_FLOW_LPM", "13.2"))
+TWO_NODE_HORIZON_HOURS: int = int(os.getenv("TWO_NODE_HORIZON_HOURS", "12"))
+TWO_NODE_DISTURBANCE_SIGMA_KW: float = float(os.getenv("TWO_NODE_DISTURBANCE_SIGMA_KW", "0.01"))
+TWO_NODE_CASCADE_KP: float = float(os.getenv("TWO_NODE_CASCADE_KP", "2.0"))
+TWO_NODE_CASCADE_TI_HOURS: float = float(os.getenv("TWO_NODE_CASCADE_TI_HOURS", "12.0"))
+TWO_NODE_CASCADE_SLAB_HOURS: float = float(os.getenv("TWO_NODE_CASCADE_SLAB_HOURS", "2.5"))
+SUN_PROTECTION_ENTITY_ID: str = os.getenv("SUN_PROTECTION_ENTITY_ID", "")
+TWO_NODE_LOG_MAX_MB: float = float(os.getenv("TWO_NODE_LOG_MAX_MB", "20"))
 SMART_ROUNDING_ENABLED: bool = (
     os.getenv("SMART_ROUNDING_ENABLED", "true").lower() == "true"
 )

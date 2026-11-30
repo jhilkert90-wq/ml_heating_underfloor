@@ -701,6 +701,60 @@ configuration:
   trajectory_bias_fit_spacing_h:
     name: '[Trajektorie] Level-Bias Fit-Abstand (h)'
     description: 'Mindestabstand zwischen den Startzeitpunkten zweier gefitteter 1-h-Fenster. 1.0 = keine Überlappung (ein Fit pro Stunde), 0.5 = zwei Fits pro Stunde für schnellere Anpassung. Standard: 0.5.'
+  two_node_mode:
+    name: '[Zwei-Knoten] Modus'
+    description: 'Zwei-Knoten-Modell Raum + Estrich (P3b). off = aus, shadow = Beobachter, Vorhersagen und die Reglervarianten langer Horizont (B) und Estrich-Kaskade (C) laufen jeden Zyklus mit, werden geloggt (two_node_log.jsonl neben der Unified-State-Datei) und als Sensoren veröffentlicht, ohne die Regelung zu ändern. Standard: off.'
+  two_node_cr:
+    name: '[Zwei-Knoten] Raumkapazität (kWh/K)'
+    description: 'Wärmekapazität von Raumluft, Wänden und Möbeln. Gefitteter Wert; Neufit mit scripts/fit_two_node_from_csv.py.'
+  two_node_cs:
+    name: '[Zwei-Knoten] Estrichkapazität (kWh/K)'
+    description: 'Wärmekapazität des Estrichs.'
+  two_node_r:
+    name: '[Zwei-Knoten] Widerstand Estrich-Raum (K/kW)'
+    description: 'Wärmewiderstand zwischen Estrich und Raum.'
+  two_node_u:
+    name: '[Zwei-Knoten] Wärmeverlust (kW/K)'
+    description: 'Wärmeverlust des Gebäudes nach außen.'
+  two_node_gpv:
+    name: '[Zwei-Knoten] PV-Wärmegewinn (kW/kW)'
+    description: 'Raumwärme pro kW PV-Leistung.'
+  two_node_bl:
+    name: '[Zwei-Knoten] Sonnenschutz-Faktor'
+    description: 'Anteil des PV-Wärmegewinns, der bei aktivem Sonnenschutz wegfällt.'
+  two_node_gfp:
+    name: '[Zwei-Knoten] Kaminwärme (kW)'
+    description: 'Wärme des Kamins in den Raum, solange er an ist.'
+  two_node_q0:
+    name: '[Zwei-Knoten] Interne Gewinne (kW)'
+    description: 'Konstante interne Wärmegewinne.'
+  two_node_s0:
+    name: '[Zwei-Knoten] Estrich minus Rücklauf (K)'
+    description: 'Effektive Estrichtemperatur minus Rücklauftemperatur bei laufendem Heizkreis.'
+  two_node_eta:
+    name: '[Zwei-Knoten] Wirkungsgrad Heizkreis'
+    description: 'Übertragung Wasser zu Estrich (Kw = eta * Durchfluss * cp).'
+  two_node_flow_lpm:
+    name: '[Zwei-Knoten] Ersatz-Durchfluss Heizkreis (l/min)'
+    description: 'Heizkreis-Durchfluss, falls flow_rate_entity nicht verfügbar ist.'
+  two_node_horizon_hours:
+    name: '[Zwei-Knoten] Vorhersagehorizont (h)'
+    description: 'Horizont des Reglers mit langem Horizont (B) und der Shadow-Vorhersagen.'
+  two_node_disturbance_sigma_kw:
+    name: '[Zwei-Knoten] Störgrößen-Anpassung (kW)'
+    description: 'Standardabweichung je Zyklus der geschätzten unerklärten Wärme (0 = aus).'
+  two_node_cascade_kp:
+    name: '[Zwei-Knoten] Kaskade P-Anteil (K/K)'
+    description: 'Änderung des Estrich-Solls je K Raumabweichung im Kaskadenregler (C).'
+  two_node_cascade_ti_hours:
+    name: '[Zwei-Knoten] Kaskade Nachstellzeit (h)'
+    description: 'Nachstellzeit des äußeren Kaskadenkreises (C).'
+  two_node_cascade_slab_hours:
+    name: '[Zwei-Knoten] Kaskade Estrichzeit (h)'
+    description: 'Zeit, in der der innere Kreis den Estrich auf sein Soll bringt (C).'
+  sun_protection_entity:
+    name: 'Sonnenschutz-Entity'
+    description: 'Optionaler Binärsensor, der bei aktivem Sonnenschutz (Beschattung) an ist. Wird vom Zwei-Knoten-Modell verwendet.'
   shadow_mode:
     name: '[Erweitert] Schattenmodus'
     description: When enabled, ML Heating calculates outlet temperatures and learns

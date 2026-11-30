@@ -784,6 +784,60 @@ configuration:
   trajectory_bias_fit_spacing_h:
     name: '[Trajectory] Level Bias Fit Spacing (h)'
     description: 'Minimum time between the starts of two fitted 1 h-ahead windows. 1.0 = no overlap (one fit per hour), 0.5 = two fits per hour for faster adaptation. Default: 0.5.'
+  two_node_mode:
+    name: '[Two-Node] Mode'
+    description: 'Two-node room + screed model (P3b). off = disabled, shadow = observer, predictions and the controller variants long horizon (B) and screed cascade (C) run every cycle and are logged (two_node_log.jsonl next to the unified state file) and published as sensors, without changing control. Default: off.'
+  two_node_cr:
+    name: '[Two-Node] Room capacity (kWh/K)'
+    description: 'Heat capacity of room air, walls and furniture. Fitted value; use scripts/fit_two_node_from_csv.py to refit.'
+  two_node_cs:
+    name: '[Two-Node] Screed capacity (kWh/K)'
+    description: 'Heat capacity of the screed.'
+  two_node_r:
+    name: '[Two-Node] Screed to room resistance (K/kW)'
+    description: 'Thermal resistance between screed and room.'
+  two_node_u:
+    name: '[Two-Node] Heat loss (kW/K)'
+    description: 'Heat loss of the building to outside.'
+  two_node_gpv:
+    name: '[Two-Node] PV heat gain (kW/kW)'
+    description: 'Room heat per kW of PV power.'
+  two_node_bl:
+    name: '[Two-Node] Sun protection factor'
+    description: 'Share of the PV heat gain removed while the sun protection is active.'
+  two_node_gfp:
+    name: '[Two-Node] Fireplace heat (kW)'
+    description: 'Heat of the fireplace into the room while it is on.'
+  two_node_q0:
+    name: '[Two-Node] Internal gains (kW)'
+    description: 'Constant internal heat gains.'
+  two_node_s0:
+    name: '[Two-Node] Screed minus return (K)'
+    description: 'Effective screed temperature minus return temperature while the loop circulates.'
+  two_node_eta:
+    name: '[Two-Node] Loop effectiveness'
+    description: 'Water to screed effectiveness (Kw = eta * flow * cp).'
+  two_node_flow_lpm:
+    name: '[Two-Node] Fallback circuit flow (l/min)'
+    description: 'Heating circuit flow used when flow_rate_entity is unavailable.'
+  two_node_horizon_hours:
+    name: '[Two-Node] Prediction horizon (h)'
+    description: 'Horizon of the long-horizon controller (B) and the shadow predictions.'
+  two_node_disturbance_sigma_kw:
+    name: '[Two-Node] Disturbance adaptation (kW)'
+    description: 'Per-cycle random-walk standard deviation of the estimated unexplained heat (0 = off).'
+  two_node_cascade_kp:
+    name: '[Two-Node] Cascade P gain (K/K)'
+    description: 'Screed target change per K room deviation in the cascade controller (C).'
+  two_node_cascade_ti_hours:
+    name: '[Two-Node] Cascade integral time (h)'
+    description: 'Integral time of the outer cascade loop (C).'
+  two_node_cascade_slab_hours:
+    name: '[Two-Node] Cascade screed time (h)'
+    description: 'Time in which the inner loop moves the screed to its target (C).'
+  sun_protection_entity:
+    name: 'Sun Protection Entity'
+    description: 'Optional binary sensor that is on while the sun protection (blinds) is active. Used by the two-node model.'
   shadow_mode:
     name: '[Advanced] Shadow Mode'
     description: When enabled, ML Heating calculates outlet temperatures and learns
