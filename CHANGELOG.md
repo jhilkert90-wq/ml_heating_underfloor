@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Live trajectory comparison export**: when the configured trajectory search differs from the fixed offline comparison profile (e.g. `trajectory_search_early_steps` ≠ 3) the replay no longer fails with a warning every cycle; it logs one info line and stops until restart. New option `trajectory_comparison_export` (default true) to switch the export off.
+
 ## [0.2.0] - 2026-02-10
 
 ### Added
