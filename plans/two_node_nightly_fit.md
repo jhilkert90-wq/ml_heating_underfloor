@@ -62,10 +62,17 @@ Umgeschaltet wird erst nach Auswertung (`two_node_params_source: config | auto`)
 **Risiko: mittel (Datenmenge, HA-Last)**
 - `src/two_node_ingest.py`: holt den Verlauf ab dem letzten gespeicherten Zeitpunkt, tageweise,
   mit Wiederholung bei Fehlern; Raster per Upsert in den Speicher.
-- Erster Lauf: so viele Tage, wie der HA-Recorder hergibt (`purge_keep_days`, Standard 10).
+- Erster Lauf: alles, was der HA-Recorder hergibt. Bei dir liegen Daten ab **14.11.2026** vor;
+  die Aufbewahrung wurde auf 10 Jahre erhöht, der Verlauf wächst also ab jetzt lückenlos.
+- Weil HA den vollen Verlauf behält, ist der eigene Speicher jederzeit aus HA neu aufbaubar
+  (Befehl „Speicher neu aufbauen“, z. B. nach geänderten Datenregeln). Er bleibt trotzdem die
+  Quelle für den Fit: 45 Tage × 11 Entities in voller Auflösung jede Nacht aus der HA-Datenbank zu
+  lesen wäre unnötig langsam und belastet HA.
 
 ### C – Seeding aus deinen CSV-Exporten
 **Risiko: niedrig**
+- Deckt die Lücke **1.10.–13.11.** ab (vor dem Beginn des HA-Verlaufs); ab 14.11. haben die
+  HA-Daten Vorrang (bei Überschneidung gewinnt HA).
 - `scripts/fit_two_node_from_csv.py --export-grid` schreibt das 10-min-Raster der CSVs im
   Speicherformat; per Datei-Ablage (`/config/ml_heating/two_node_data/seed/`) übernimmt das
   Add-on es beim nächsten Lauf. Damit stehen sofort die 60 Tage Okt–Nov zur Verfügung, statt
@@ -118,8 +125,9 @@ Umgeschaltet wird erst nach Auswertung (`two_node_params_source: config | auto`)
 - Nach 14 Tagen: Auto-Satz im Log mindestens so gut wie der feste Satz (MAE nach 4 h).
 
 ## Risiken
-- **Recorder-Aufbewahrung:** HA hält Verlauf standardmäßig nur 10 Tage; daher eigener Speicher
-  und CSV-Seeding.
+- **Recorder-Datenbank:** Mit 10 Jahren Aufbewahrung wächst die HA-Datenbank; schnell
+  aktualisierende Sensoren (z. B. Leistung) machen den Großteil aus. Für den Fit reicht der
+  eigene Speicher; HA wird nur nachts für den Vortag abgefragt.
 - **Wenig Anregung:** gleichförmiges Wetter → U und interne Gewinne nicht trennbar; Schutz durch
   feste U, Regularisierung und Schrittbegrenzung.
 - **Saisonwechsel:** Sonne/Beschattung im Frühjahr anders als im November; das rollierende
@@ -127,7 +135,7 @@ Umgeschaltet wird erst nach Auswertung (`two_node_params_source: config | auto`)
 - **Sensor-Umbenennungen** in HA → Ingest meldet fehlende Entities, Fit wird ausgesetzt.
 
 ## Offene Fragen
-1. `purge_keep_days` deines HA-Recorders (wie viele Tage Verlauf liegen in HA)?
+1. ~~Recorder-Aufbewahrung~~ – geklärt: HA-Verlauf ab 14.11.2026, Aufbewahrung jetzt 10 Jahre.
 2. Ist `binary_sensor.kamin_an` gleichbedeutend mit „BT53 > 30 °C“? Der Kamin-Faktor (1,18 kW)
    wurde mit BT53 > 30 gefittet; falls `kamin_an` anders schaltet, besser die BT53-Entity nutzen.
 3. Startzeit 03:15 in Ordnung?
