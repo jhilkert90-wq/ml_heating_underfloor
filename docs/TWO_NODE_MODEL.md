@@ -121,6 +121,29 @@ The observers use the **mean** heat into the floor over the interval since the
 last update (HA history of `thermal_power_entity`, DHW minutes = 0), so short
 defrosts between two cycles are counted correctly.
 
+## Dashboard tab "Zwei-Knoten-Modell"
+
+The add-on dashboard (Ingress) has its own tab for the two-node model, so no
+Python is needed in Home Assistant:
+
+* **Nächtlicher Fit** – result of the last run in plain words (accepted, or
+  why not), data basis, last and next run, which set the sensors show.
+  *Fit jetzt starten* writes the flag file (start within one cycle).
+  *Startdaten hochladen* stores a `two_node_seed.csv.gz` in
+  `two_node_data/seed/`. The details list every parameter (fixed, fitted,
+  last proposal) with an explanation and the changes in sentences.
+* **Heizkurve** – outlet needed to hold the target per outdoor temperature for
+  both sets, plus time constants and reaction time.
+* **Verlauf** – one row per nightly run.
+* **Log-Auswertung** – choose a period and press *Log auswerten* for the fixed
+  or the fitted set: prediction accuracy (P3b vs. current model, day/night),
+  bias, how far controllers B and C deviate from the published outlet, room
+  deviation, unexplained heat and whether the switch criteria are met
+  (MAE after 4 h ≤ 0.15 K and at most half of the current model).
+* **Begriffe** – glossary.
+
+The texts come from `src/two_node_report.py`.
+
 ## Refitting from CSV exports
 
 ```

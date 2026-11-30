@@ -296,9 +296,12 @@ def fit_once(store: pd.DataFrame, now: Optional[datetime] = None) -> Dict[str, A
     window_days = int(config.TWO_NODE_FIT_WINDOW_DAYS)
     val_days = int(config.TWO_NODE_FIT_VALIDATION_DAYS)
     g = store[store.index >= now - pd.Timedelta(days=window_days)]
-    result: Dict[str, Any] = {"ts": now.isoformat(), "status": "rejected", "reasons": []}
+    result: Dict[str, Any] = {"ts": now.isoformat(), "status": "rejected", "reasons": [],
+                              "reason_codes": []}
+    codes = result["reason_codes"]
     if len(g) < tdd.HORIZON + tdd.WARMUP + 50:
         result["reasons"].append("not enough data in store")
+        codes.append({"code": "no_data"})
         return result
     end = g.index.max()
     val_from = end - pd.Timedelta(days=val_days)
@@ -308,6 +311,8 @@ def fit_once(store: pd.DataFrame, now: Optional[datetime] = None) -> Dict[str, A
     result.update(data_from=g.index.min().isoformat(), data_to=end.isoformat(),
                   n_train=len(train), n_val=len(val), n_fireplace=len(fire))
     if len(train) < MIN_TRAIN_WINDOWS or len(val) < MIN_VAL_WINDOWS:
+        codes.append({"code": "few_windows", "train": len(train), "min_train": MIN_TRAIN_WINDOWS,
+                      "val": len(val), "min_val": MIN_VAL_WINDOWS})
         result["reasons"].append(f"too few windows (train {len(train)}/{MIN_TRAIN_WINDOWS}, "
                                  f"validation {len(val)}/{MIN_VAL_WINDOWS})")
         return result
@@ -347,14 +352,19 @@ def fit_once(store: pd.DataFrame, now: Optional[datetime] = None) -> Dict[str, A
     reasons = result["reasons"]
     if hits:
         reasons.append(f"parameters at bounds: {hits}")
+        codes.append({"code": "bounds", "params": hits})
     if mae_new["4h"][0] > mae_cur["4h"][0] * VAL_TOLERANCE:
         reasons.append(f"validation MAE 4h worse ({mae_new['4h'][0]:.4f} > {mae_cur['4h'][0]:.4f})")
+        codes.append({"code": "worse", "new": round(mae_new["4h"][0], 4), "old": round(mae_cur["4h"][0], 4)})
     if curve_change > MAX_CURVE_CHANGE_K:
         reasons.append(f"heating curve changes by {curve_change:.2f} K")
+        codes.append({"code": "curve", "change": round(curve_change, 2)})
     if not (0.3 <= taus[0] and taus[1] <= 500.0):
         reasons.append(f"implausible time constants {taus}")
+        codes.append({"code": "tau", "taus": [round(t, 2) for t in taus]})
     if not limited.valid():
         reasons.append("invalid parameters")
+        codes.append({"code": "invalid"})
     if not reasons:
         result["status"] = "accepted"
         _write_json(_path(PARAMS_FILE), {
@@ -400,7 +410,8 @@ def run(do_ingest: bool = True, do_fit: bool = True, ha_client: Any = None) -> D
             summary["fit"] = fit_once(store)
         except Exception as exc:  # pragma: no cover - logged, never fatal
             LOGGER.exception("Two-node fit failed")
-            summary["fit"] = {"status": "error", "reasons": [str(exc)]}
+            summary["fit"] = {"status": "error", "reasons": [str(exc)],
+                              "reason_codes": [{"code": "error", "message": str(exc)}]}
     summary["finished_at"] = _now().isoformat()
     summary["duration_s"] = round((_now() - started).total_seconds(), 1)
     os.makedirs(data_dir(), exist_ok=True)

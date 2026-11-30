@@ -46,6 +46,7 @@ try:
     from components.profiles import render_profiles
     from components.influx_mapping import render_influx_mapping
     from components.settings import render_settings
+    from components.two_node import render_two_node
 except ImportError:
     st.error("Dashboard components not available. Ensure all component files are present.")
     st.stop()
@@ -69,8 +70,8 @@ def main():
         # Navigation menu
         selected = option_menu(
             menu_title=None,
-            options=["Overview", "Control", "Performance", "Target-Hold Replay", "Backup", "Profiles", "InfluxDB Mapping", "Settings"],
-            icons=["speedometer2", "sliders", "bar-chart-line", "activity", "archive", "sliders2-vertical", "diagram-3", "gear"],
+            options=["Overview", "Control", "Performance", "Zwei-Knoten-Modell", "Target-Hold Replay", "Backup", "Profiles", "InfluxDB Mapping", "Settings"],
+            icons=["speedometer2", "sliders", "bar-chart-line", "layers", "activity", "archive", "sliders2-vertical", "diagram-3", "gear"],
             menu_icon="cast",
             default_index=0,
             styles={
@@ -113,6 +114,8 @@ def main():
         render_control()
     elif selected == "Performance":
         render_performance()
+    elif selected == "Zwei-Knoten-Modell":
+        render_two_node()
     elif selected == "Target-Hold Replay":
         render_counterfactual()
     elif selected == "Backup":

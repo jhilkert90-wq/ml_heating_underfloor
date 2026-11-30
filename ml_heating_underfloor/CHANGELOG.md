@@ -1,5 +1,15 @@
 # Changelog - ML Heating Underfloor
 
+## [0.3.26] - 2026-11-30
+
+### Added
+- **Nightly two-node fit from Home Assistant** (`two_node_fit_enabled`, `two_node_fit_time` 03:15, `two_node_fit_window_days` 60, `two_node_fit_validation_days` 4, `two_node_fit_max_step` 0.15): reads the HA history into a persistent 10-min data store next to the unified state file (`two_node_data/`), optionally seeded with the CSV export, refits the two-node parameters in a low-priority subprocess and only accepts a set that predicts the held-out days at least as well, with step and heating-curve limits. Fireplace = `fireplace_status_entity` (e.g. BT53 ≥ 55 °C).
+- **Parallel "auto" parameter set**: own observer, predictions, controllers B/C and log `two_node_auto_log.jsonl`; `two_node_params_source: config | auto` selects which set fills the sensors. New `sensor.ml_heating_two_node_fit`.
+- **Dashboard tab "Zwei-Knoten-Modell"**: result of the nightly fit in plain German (accepted or why not, parameters with explanations, changes, heating curves, history), button "Fit jetzt starten", seed-file upload, and buttons that evaluate the shadow logs of the fixed and the fitted set with readable explanations.
+
+### Changed
+- The two-node observers use the mean thermal power over the interval since the last update (HA history), so short defrosts between cycles are counted.
+
 ## [0.3.25] - 2026-11-30
 
 ### Added
