@@ -476,6 +476,24 @@ def convert_addon_to_env(config):
         'TWO_NODE_CASCADE_SLAB_HOURS': str(
             config.get('two_node_cascade_slab_hours', 2.5)
         ),
+        'TWO_NODE_FIT_ENABLED': str(
+            config.get('two_node_fit_enabled', True)
+        ).lower(),
+        'TWO_NODE_FIT_TIME': str(
+            config.get('two_node_fit_time', '03:15')
+        ),
+        'TWO_NODE_FIT_WINDOW_DAYS': str(
+            config.get('two_node_fit_window_days', 60)
+        ),
+        'TWO_NODE_FIT_VALIDATION_DAYS': str(
+            config.get('two_node_fit_validation_days', 4)
+        ),
+        'TWO_NODE_FIT_MAX_STEP': str(
+            config.get('two_node_fit_max_step', 0.15)
+        ),
+        'TWO_NODE_PARAMS_SOURCE': str(
+            config.get('two_node_params_source', 'config')
+        ),
         'SUN_PROTECTION_ENTITY_ID': str(
             config.get('sun_protection_entity', '')
         ),

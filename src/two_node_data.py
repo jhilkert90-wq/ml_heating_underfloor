@@ -303,17 +303,16 @@ def fit(
     names = [n for n in FIT_NAMES if n not in fixed]
     start = x0 or base
     x_init = [min(FIT_UB[n] - 1e-6, max(FIT_LB[n] + 1e-6, getattr(start, n))) for n in names]
-    n_res = max(1, train.obs.size)
-
-    def penalty(p: tn.TwoNodeParams, keys) -> List[float]:
+    def penalty(p: tn.TwoNodeParams, keys, n_res: int) -> List[float]:
+        # weighted by the size of the data set the parameters are fitted on
         if prior is None or prior_weight <= 0:
             return []
-        w = prior_weight * np.sqrt(n_res)
+        w = prior_weight * np.sqrt(max(1, n_res))
         return [w * (getattr(p, k) - getattr(prior, k)) / PRIOR_SCALE[k] for k in keys]
 
     def res(theta):
         p = replace(base, **dict(zip(names, theta)), gfp=0.0)
-        return np.concatenate([(train.obs - predict(p, train)).ravel(), penalty(p, names)])
+        return np.concatenate([(train.obs - predict(p, train)).ravel(), penalty(p, names, train.obs.size)])
 
     sol = least_squares(res, x_init, bounds=([FIT_LB[n] for n in names], [FIT_UB[n] for n in names]),
                         diff_step=1e-3, max_nfev=300)
@@ -323,7 +322,7 @@ def fit(
 
         def res_f(th):
             q = replace(p, gfp=float(th[0]))
-            return np.concatenate([(fire.obs - predict(q, fire)).ravel(), penalty(q, ["gfp"])])
+            return np.concatenate([(fire.obs - predict(q, fire)).ravel(), penalty(q, ["gfp"], fire.obs.size)])
 
         sol_f = least_squares(res_f, [g0], bounds=([0.0], [FIT_UB["gfp"]]))
         p = replace(p, gfp=float(sol_f.x[0]))

@@ -758,6 +758,24 @@ configuration:
   two_node_cascade_slab_hours:
     name: '[Zwei-Knoten] Kaskade Estrichzeit (h)'
     description: 'Zeit, in der der innere Kreis den Estrich auf sein Soll bringt (C).'
+  two_node_fit_enabled:
+    name: '[Zwei-Knoten] Nächtlicher Fit'
+    description: 'Bei two_node_mode shadow: holt jede Nacht den HA-Verlauf des Vortags, ergänzt den eigenen Datenspeicher (two_node_data neben der Unified-State-Datei) und fittet das Modell neu. Angenommene Parameter laufen parallel als Satz „auto“. Standard: true.'
+  two_node_fit_time:
+    name: '[Zwei-Knoten] Startzeit Fit'
+    description: 'Lokale Startzeit HH:MM des nächtlichen Fits (02:00-03:00 wegen Zeitumstellung meiden). Standard: 03:15.'
+  two_node_fit_window_days:
+    name: '[Zwei-Knoten] Fit-Fenster (Tage)'
+    description: 'Rollierendes Datenfenster für den Fit. Standard: 60.'
+  two_node_fit_validation_days:
+    name: '[Zwei-Knoten] Prüftage'
+    description: 'Neueste Tage, die zurückgehalten werden, um einen neuen Fit vor der Übernahme zu prüfen. Standard: 4.'
+  two_node_fit_max_step:
+    name: '[Zwei-Knoten] Max. Änderung je Nacht'
+    description: 'Größte relative Änderung eines Parameters je angenommenem Fit; größere Änderungen werden anteilig übernommen. Standard: 0.15.'
+  two_node_params_source:
+    name: '[Zwei-Knoten] Parametersatz für Sensoren'
+    description: 'config = die two_node_*-Optionen füllen die Zwei-Knoten-Sensoren, auto = der nächtlich gefittete Satz. Beide laufen immer parallel und werden geloggt. Standard: config.'
   sun_protection_entity:
     name: 'Sonnenschutz-Entity'
     description: 'Optionaler Binärsensor, der bei aktivem Sonnenschutz (Beschattung) an ist. Wird vom Zwei-Knoten-Modell verwendet.'
