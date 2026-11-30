@@ -32,6 +32,7 @@ sent to the heat pump changes.
 | `two_node_flow_lpm` | 13.2 | heating circuit flow if `flow_rate_entity` is unavailable |
 | `two_node_horizon_hours` | 12 | horizon of predictions / controller B |
 | `two_node_disturbance_sigma_kw` | 0.001 | adaptation of the unexplained heat (slow, over days) |
+| `two_node_disturbance_decay_hours` | 3 h | the disturbance estimate fades with this time constant in predictions and B/C (0 = constant) |
 | `two_node_cascade_kp` | 2.0 K/K | controller C: screed target per K room deviation |
 | `two_node_cascade_ti_hours` | 0 (off) | controller C integral time (see below) |
 | `two_node_cascade_slab_hours` | 2.5 h | controller C: time to move the screed to its target |
@@ -49,8 +50,9 @@ Defaults are the output of `scripts/fit_two_node_from_csv.py` on 1 Oct – 30 No
   update.  The return temperature measures the screed while the floor is
   heated.  A pause > 2 h restarts the observer.
 * **Predictions – heating cycles.**  Room temperature after 1/2/4/8 h for the
-  published outlet with the P3b model (with and without the disturbance
-  estimate) and with the legacy trajectory (up to its own horizon).  They are
+  published outlet with the P3b model: with the decaying disturbance
+  estimate (`p3b`), without it (`p3b_nodist`) and with it held constant
+  (`p3b_constdist`) and with the legacy trajectory (up to its own horizon).  They are
   resolved against measurements later.
 * **Controller B – long horizon.**  Constant outlet (0.1 K grid) with the
   smallest comfort-band violation (±0.1 K) over the horizon, using the

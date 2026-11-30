@@ -275,3 +275,37 @@ def test_numpy_inputs_are_logged_and_persisted(tmp_path):
     assert [r["type"] for r in rows] == ["cycle"]
     assert isinstance(rows[0]["C"]["frozen"], bool)
     assert rt.state_manager.operational[tns.STATE_KEY]["x"]
+
+
+def test_disturbance_decays_in_forecasts(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "TWO_NODE_DISTURBANCE_DECAY_HOURS", 3.0)
+    rt, ss = _steady_runtime(tmp_path)
+    rt.state["x"][2] = 1.0                      # e.g. 10 guests
+    m = meas(22.3, ss["power_kw"], ss["outlet"], ss["slab"] - P.s0)
+    row = rt.plan(600.0, m, P, _steady_features(), ss["outlet"], 22.3)
+    p8 = row["A"]["pred"]["8"]
+    assert p8["p3b_nodist"] < p8["p3b"] < p8["p3b_constdist"]
+    assert row["state"]["dist_decay_h"] == 3.0
+    np.testing.assert_allclose(tns.disturbance_profile(3), np.exp(-(np.arange(3) + 0.5) / 6 / 3.0))
+
+
+def test_zero_decay_keeps_disturbance_constant(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "TWO_NODE_DISTURBANCE_DECAY_HOURS", 0.0)
+    rt, ss = _steady_runtime(tmp_path)
+    rt.state["x"][2] = 1.0
+    m = meas(22.3, ss["power_kw"], ss["outlet"], ss["slab"] - P.s0)
+    p8 = rt.plan(600.0, m, P, _steady_features(), ss["outlet"], 22.3)["A"]["pred"]["8"]
+    assert p8["p3b"] == p8["p3b_constdist"]
+
+
+def test_decayed_disturbance_keeps_cascade_heating(tmp_path, monkeypatch):
+    """Guests now must not switch the cascade off for the whole night."""
+    rt, ss = _steady_runtime(tmp_path)
+    rt.state["x"][2] = 1.0
+    m = meas(22.3, ss["power_kw"], ss["outlet"], ss["slab"] - P.s0)
+    monkeypatch.setattr(config, "TWO_NODE_DISTURBANCE_DECAY_HOURS", 0.0)
+    c_const = rt.plan(600.0, m, P, _steady_features(), ss["outlet"], 22.3)["C"]
+    monkeypatch.setattr(config, "TWO_NODE_DISTURBANCE_DECAY_HOURS", 3.0)
+    c_decay = rt.plan(1200.0, m, P, _steady_features(), ss["outlet"], 22.3)["C"]
+    assert c_decay["slab_steady"] > c_const["slab_steady"]
+    assert c_decay["outlet"] > c_const["outlet"]

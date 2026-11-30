@@ -64,7 +64,9 @@ def main(argv=None) -> int:
         print("Prediction error for the published outlet (MAE / bias = actual - predicted, K)")
         for (lead, part), grp in res.groupby(["lead_h", "part"]):
             out = [f"  {lead:>4g} h {part:5s} n={len(grp):4d}"]
-            for key in ("p3b", "p3b_nodist", "legacy"):
+            for key in ("p3b", "p3b_nodist", "p3b_constdist", "legacy"):
+                if f"e_{key}" not in grp:
+                    continue
                 e = pd.to_numeric(grp[f"e_{key}"], errors="coerce").dropna()
                 out.append(f"{key} {e.abs().mean():.3f}({e.mean():+.3f})" if len(e) else f"{key}   -  ")
             print("  ".join(out))

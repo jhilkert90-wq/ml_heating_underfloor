@@ -471,6 +471,7 @@ options:
   two_node_flow_lpm: 13.2
   two_node_horizon_hours: 12
   two_node_disturbance_sigma_kw: 0.001
+  two_node_disturbance_decay_hours: 3.0
   two_node_cascade_kp: 2.0
   two_node_cascade_ti_hours: 0.0
   two_node_cascade_slab_hours: 2.5
@@ -1167,6 +1168,7 @@ schema:
   two_node_flow_lpm: "float(1.0,100.0)?"
   two_node_horizon_hours: "int(2,24)?"
   two_node_disturbance_sigma_kw: "float(0.0,1.0)?"
+  two_node_disturbance_decay_hours: "float(0.0,48.0)?"
   two_node_cascade_kp: "float(0.0,20.0)?"
   two_node_cascade_ti_hours: "float(0.0,200.0)?"
   two_node_cascade_slab_hours: "float(0.5,12.0)?"

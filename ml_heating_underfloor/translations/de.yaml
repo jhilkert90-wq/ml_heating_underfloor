@@ -746,6 +746,9 @@ configuration:
   two_node_disturbance_sigma_kw:
     name: '[Zwei-Knoten] Störgrößen-Anpassung (kW)'
     description: 'Standardabweichung je Zyklus der geschätzten unerklärten Wärme (0 = aus). Standard 0.001: passt sich über Tage an; schnellere Werte haben die Vorhersagen im Nov 2026 verschlechtert.'
+  two_node_disturbance_decay_hours:
+    name: '[Zwei-Knoten] Abklingen der Störgröße in Prognosen (h)'
+    description: 'Die geschätzte unerklärte Wärme (z. B. Gäste, offene Fenster) klingt in Vorhersage und Reglern B/C mit dieser Zeitkonstante ab, statt über den ganzen Horizont angenommen zu werden. 0 = konstant. Das Log enthält zum Vergleich auch Vorhersagen ohne und mit konstanter Störgröße. Standard: 3.'
   two_node_cascade_kp:
     name: '[Zwei-Knoten] Kaskade P-Anteil (K/K)'
     description: 'Änderung des Estrich-Solls je K Raumabweichung im Kaskadenregler (C).'
