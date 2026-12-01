@@ -343,6 +343,22 @@ def test_interval_mean_power_includes_short_defrost():
     assert tns.interval_mean_power(FakeHA({}), 0.0, 600.0) is None          # no history API
 
 
+def test_interval_mean_power_exact_for_unaligned_intervals():
+    """Intervals not on whole minutes: no extra minute at the edges."""
+    ha = HistoryHA({}, 2_000_007.0)
+    start = 2_000_007.0 + 30.0                      # between minute marks
+    mean = tns.interval_mean_power(ha, start, start + 600.0)
+    # 90 s at 3 kW, 420 s at -7 kW, 90 s at 3 kW
+    assert mean == pytest.approx((180 * 3.0 - 420 * 7.0) / 600.0)
+
+
+def test_hold_mean_dhw_and_unknown_power():
+    ev = [(0.0, 2000.0), (300.0, None)]
+    assert tns.hold_mean(ev, [], 0.0, 600.0) == pytest.approx(2.0)       # half unknown: still enough
+    assert tns.hold_mean([(400.0, 2000.0)], [], 0.0, 600.0) is None       # mostly unknown
+    assert tns.hold_mean([(0.0, 2000.0)], [(0.0, 0.0), (300.0, 1.0)], 0.0, 600.0) == pytest.approx(1.0)
+
+
 def test_observer_uses_interval_power(tmp_path):
     rt, ss = _steady_runtime(tmp_path)
     m = meas(22.3, 3.0, ss["outlet"], ss["slab"] - P.s0)

@@ -179,7 +179,11 @@ def test_scheduler_due_once_per_day(monkeypatch):
         def poll(self):
             return 0
 
-    monkeypatch.setattr(tf.subprocess, "Popen", lambda *a, **k: started.append(a) or P())
+    def fake_popen(*a, **k):
+        started.append(k["stdout"])
+        return P()
+
+    monkeypatch.setattr(tf.subprocess, "Popen", fake_popen)
     tf._PROC = None
     tz = timezone.utc
     assert tf.maybe_start(datetime(2026, 12, 2, 3, 0, tzinfo=tz)) is None       # before 03:15
@@ -188,6 +192,7 @@ def test_scheduler_due_once_per_day(monkeypatch):
     assert tf.maybe_start(datetime(2026, 12, 2, 9, 0, tzinfo=tz)) is None       # already today
     assert tf.maybe_start(datetime(2026, 12, 3, 3, 16, tzinfo=tz)) == "started"
     assert len(started) == 2
+    assert all(log.closed for log in started)      # no file handle left open in the control loop
 
 
 def test_scheduler_off_when_disabled(monkeypatch):

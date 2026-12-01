@@ -480,11 +480,13 @@ def maybe_start(now_local: Optional[datetime] = None) -> Optional[str]:
                                        "started_at": now_local.isoformat(), "forced": forced})
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:
-        log = open(_path("fit_run.log"), "a", encoding="utf-8")
-        _PROC = subprocess.Popen(
-            [sys.executable, "-m", "src.two_node_fit"], cwd=root, stdout=log, stderr=subprocess.STDOUT,
-            preexec_fn=(lambda: os.nice(10)) if hasattr(os, "nice") else None,
-        )
+        # The child keeps its own copy of the file descriptor; the parent
+        # closes its copy right away (long-running control loop).
+        with open(_path("fit_run.log"), "a", encoding="utf-8") as log:
+            _PROC = subprocess.Popen(
+                [sys.executable, "-m", "src.two_node_fit"], cwd=root, stdout=log, stderr=subprocess.STDOUT,
+                preexec_fn=(lambda: os.nice(10)) if hasattr(os, "nice") else None,
+            )
     except Exception as exc:
         LOGGER.warning("Two-node nightly fit could not start: %s", exc)
         return None
