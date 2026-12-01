@@ -635,6 +635,45 @@ def published_variant(available) -> str:
     return want if want in available else "config"
 
 
+def _epoch(t: Any) -> float:
+    return t.timestamp() if hasattr(t, "timestamp") else float(t)
+
+
+def _hold(events: List[tuple], t: float) -> Optional[float]:
+    """Zero-order hold value at epoch ``t`` (None before the first event)."""
+    value = None
+    for ts, v in events:
+        if ts > t:
+            break
+        value = v
+    return value
+
+
+def hold_mean(power_events: List[tuple], dhw_events: List[tuple], since: float,
+              until: float) -> Optional[float]:
+    """Exact time-weighted mean [kW] of the held power over [since, until).
+
+    DHW time counts as no heat into the floor; unknown power is left out
+    (None when more than half of the interval is unknown).  Exact
+    integration instead of minute samples: rounding the interval to whole
+    minutes added a minute at the edges (11 instead of 10 samples).
+    """
+    pw = sorted((_epoch(t), v) for t, v in power_events)
+    dh = sorted((_epoch(t), v) for t, v in dhw_events)
+    cuts = sorted({since, until} | {t for t, _ in pw + dh if since < t < until})
+    energy = known = 0.0
+    for a, b in zip(cuts, cuts[1:]):
+        p = _hold(pw, a)
+        if p is None or not math.isfinite(p):
+            continue
+        d = _hold(dh, a)
+        energy += (0.0 if d is not None and d > 0.5 else p / 1000.0) * (b - a)
+        known += b - a
+    if known < 0.5 * (until - since):
+        return None
+    return energy / known
+
+
 def interval_mean_power(
     ha_client: Any, since: float, until: float,
 ) -> Optional[float]:
@@ -646,9 +685,6 @@ def interval_mean_power(
     if not config.THERMAL_POWER_ENTITY_ID or until - since < 60 or until - since > MAX_GAP_S:
         return None
     try:
-        import pandas as pd
-
-        from . import two_node_data as tdd
         from .two_node_fit import parse_history
 
         entities = {"power_w": config.THERMAL_POWER_ENTITY_ID}
@@ -662,13 +698,7 @@ def interval_mean_power(
         ev = parse_history(raw, entities)
         if not ev.get("power_w"):
             return None
-        power = tdd.events_to_minutes(ev["power_w"], start, end) / 1000.0
-        if ev.get("dhw"):
-            dhw = tdd.events_to_minutes(ev["dhw"], start, end).fillna(0.0)
-            power = power.where(~(dhw > 0.5), 0.0)
-        if power.notna().mean() < 0.5:
-            return None
-        return float(power.mean())
+        return hold_mean(ev["power_w"], ev.get("dhw") or [], since, until)
     except Exception:
         logging.debug("Two-node interval power unavailable", exc_info=True)
         return None
