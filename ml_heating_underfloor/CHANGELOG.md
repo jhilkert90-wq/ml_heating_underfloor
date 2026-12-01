@@ -1,5 +1,14 @@
 # Changelog - ML Heating Underfloor
 
+## [0.3.28] - 2026-12-01
+
+### Fixed
+- Two-node observer: the mean heat into the floor over the interval since the last update is now integrated exactly. Rounding the interval to whole minutes added a minute at the edges (e.g. 11 instead of 10 samples), which mis-weighted short defrosts at the interval boundaries.
+- Nightly two-node fit: the control loop no longer keeps a file handle on `fit_run.log` open after starting the fit subprocess.
+
+### Changed
+- FloorTwin (two-node model with controller C) continues as a separate add-on in its own repository: https://github.com/jhilkert90-wq/FloorTwin. This add-on stays on 0.3.x and receives fixes only.
+
 ## [0.3.26] - 2026-11-30
 
 ### Added
